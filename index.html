@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no" />
+    <title>Guitar Scales</title>
+    <style>
+      :root { --bg: #232323; --card: #2e2e2e; --text: #e5e5e5; --muted: #919191; --accent: #6ee07a; }
+      html, body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 15px/1.4 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        touch-action: manipulation;
+        -webkit-text-size-adjust: 100%;
+        overscroll-behavior: none;
+      }
+      main { max-width: 640px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
+      .card { background: var(--card); border-radius: 14px; padding: 14px; }
+      .now { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+      #chord { font-size: 44px; font-weight: 700; color: var(--accent); min-width: 2ch; }
+      #scale { font-size: 18px; font-weight: 600; }
+      #status { margin-left: auto; color: var(--muted); font-size: 13px; }
+      .muted { color: var(--muted); font-size: 13px; }
+      canvas#board {
+        width: 100%; aspect-ratio: 4 / 1; display: block; border-radius: 8px; background: #000;
+      }
+      .chroma { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; align-items: end; height: 56px; }
+      .chroma div { background: var(--accent); border-radius: 3px 3px 0 0; opacity: 0.85; min-height: 2px; }
+      .chroma-labels { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; text-align: center; font-size: 11px; color: var(--muted); }
+      label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+      select, button {
+        font: inherit; color: var(--text); background: #3a3a3a; border: 1px solid #4a4a4a;
+        border-radius: 10px; padding: 10px 12px;
+      }
+      button.primary { background: var(--accent); color: #102012; border: none; font-weight: 700; }
+      button[aria-pressed="true"] { background: var(--accent); color: #102012; }
+      .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .row { display: flex; gap: 10px; }
+      .row > * { flex: 1; }
+      .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+      .legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+      .lg-root::before { background: var(--accent); }
+      .lg-chord::before { background: #2f9a3c; }
+      .lg-scale::before { border: 1.5px solid var(--accent); box-sizing: border-box; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="card">
+        <div class="now">
+          <div id="chord">-</div>
+          <div>
+            <div id="scale">Listening...</div>
+            <div class="muted" id="key">Key: -</div>
+          </div>
+          <div id="status">starting</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <canvas id="board" width="576" height="144"></canvas>
+        <div class="legend" style="margin-top:8px">
+          <span class="lg-root">root</span><span class="lg-chord">chord tone</span><span class="lg-scale">scale note</span>
+        </div>
+        <div class="muted" id="notes" style="margin-top:6px"></div>
+        <div class="muted" id="tones"></div>
+      </section>
+
+      <section class="card" style="display:grid;gap:10px">
+        <div class="grid2">
+          <label>Scale<select id="scaleMode"></select></label>
+          <label>Root from
+            <select id="rootSource">
+              <option value="chord">Current chord</option>
+              <option value="key">Song key</option>
+            </select>
+          </label>
+          <label>Frets
+            <select id="fretWindow">
+              <option value="0">0 - 12</option>
+              <option value="5">5 - 17</option>
+              <option value="12">12 - 24</option>
+            </select>
+          </label>
+          <label>Microphone
+            <select id="mic">
+              <option value="phone">Phone</option>
+              <option value="glasses">Glasses</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <button id="hold" aria-pressed="false">Hold chord</button>
+          <button id="start" class="primary" hidden>Start listening</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="chroma" id="chroma"></div>
+        <div class="chroma-labels" id="chromaLabels"></div>
+        <p class="muted" style="margin:8px 0 0">
+          Live note energy. On the glasses: scroll to change scale, tap to hold the chord,
+          long-press to switch root (chord / key), double-tap to exit. More in the glasses menu.
+        </p>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
