@@ -1,0 +1,27 @@
+Play along with any song and see the right scale on your glasses.
+
+Guitar Scales listens to the music around you, works out the chord being played, and draws a guitar fretboard showing a scale that fits it. Put on a track, pick up your guitar, and the notes to solo with appear right in front of you.
+
+WHAT IT DOES
+- Detects chords live: major, minor, 7, maj7, m7, dim and sus4
+- Follows the song's key over the last 20 seconds or so, if you'd rather keep one scale for the whole song
+- Shows a full fretboard in standard tuning: frets 0-12, 5-17 or 12-24
+- Marks the root, the chord tones and the other scale notes so they're easy to tell apart
+
+SCALES
+Auto (picks the scale that fits each chord), Pentatonic, Major, Minor, Major Pentatonic, Minor Pentatonic, Blues, Dorian, Phrygian, Lydian, Mixolydian and Locrian.
+
+CONTROLS
+- Scroll: change scale
+- Tap: hold the current chord so you can practise over it
+- Long press: take the root from the chord or from the song's key
+- Double tap: exit
+- Glasses menu: fret range, microphone and more
+
+The phone screen shows a live preview, the settings and a meter of which notes it hears.
+
+PRIVATE AND OFFLINE
+Everything runs on your phone. No account, no internet and no AI service. Audio never leaves your device.
+
+TIPS
+Works best with clear harmonic music like a band, a strummed guitar or a piano. The phone mic usually hears music better than the glasses mic. You can switch between them in settings.

@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "pack": "npm run build && evenhub pack app.json dist -o guitarscales.ehpk",
-    "publish:create": "npm run pack && evenhub create guitarscales.ehpk --name \"Guitar Scales\" --tagline \"Live chords to fretboard scales\" --icon icon.png",
+    "publish:create": "npm run pack && evenhub create guitarscales.ehpk --name \"Guitar Scales\" --tagline \"Live chords to fretboard scales\" --description-file store-description.txt --icon icon.png",
     "simulate": "evenhub-simulator http://localhost:5173",
     "qr": "evenhub qr --url"
   },
