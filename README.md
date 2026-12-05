@@ -37,6 +37,16 @@ npm run dev            # serves on http://<your-lan-ip>:5173
 
 Package for upload: `npm run pack` → `guitarscales.ehpk`.
 
+Publish (needs your Even Realities account):
+
+```bash
+npx evenhub login
+npm run publish:create                              # first time: creates the app with icon.png
+npx evenhub upload guitarscales.ehpk -m "changes"   # later versions (bump version in app.json first)
+```
+
+`icon.png` is the store icon: 24x24, a guitar pick with a note dot, drawn in the 2x2-block `#F4F4F4` format Even Hub requires.
+
 ## Tests
 
 ```bash
