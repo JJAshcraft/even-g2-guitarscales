@@ -1,9 +1,10 @@
 import { AudioInputSource, waitForEvenAppBridge, type EvenAppBridge } from '@evenrealities/even_hub_sdk'
 import { ChordDetector, type DetectorState } from './music/detector'
 import { ProgressionTracker } from './music/progression'
+import { KeyTracker } from './music/keyTracker'
 import { NoteListener, dominantPitchClass, pickTarget, type NoteTarget } from './music/noteTrainer'
 import { INVERSION_NAMES, STRING_SETS, findTriadShapes, walkIndex, type StringSetId } from './music/triads'
-import { NOTE_NAMES, chordName, isMinorish, noteNameIn, scaleName, type Chord, type ScaleMode } from './music/theory'
+import { NOTE_NAMES, chordName, isMinorish, noteNameIn, resolveScale, scaleName, scaleNotes, type Chord, type Scale, type ScaleMode } from './music/theory'
 import {
   PROGRESSIONS,
   SONG_PROGRESSION,
@@ -25,6 +26,9 @@ import {
   cycleFretWindow,
   cycleScale,
   cycleStringSet,
+  keyLockValue,
+  keyName,
+  parseKeyLock,
   deriveView,
   parseChord,
   parseSettings,
@@ -73,6 +77,8 @@ function saveSettings() {
 let settings = await loadSettings()
 const detector = new ChordDetector()
 const tracker = new ProgressionTracker()
+/** Scales mode: listens 6 s for the key, then only moves on a real key change. */
+const keyTracker = new KeyTracker()
 let detState: DetectorState = detector.state
 let heldChord: Chord | null = null
 /** Song mode: when the listening phase ends (ms), or null when not learning. */
@@ -151,6 +157,10 @@ const ui = {
   droneFifth: $<HTMLInputElement>('droneFifth'),
   droneVolume: $<HTMLInputElement>('droneVolume'),
   droneHint: $('droneHint'),
+  keyControls: $('keyControls'),
+  keyLock: $<HTMLSelectElement>('keyLock'),
+  relisten: $<HTMLButtonElement>('relisten'),
+  keyStatus: $('keyStatus'),
 }
 
 // ---- build the pickers once
@@ -210,6 +220,10 @@ for (const d of VL_DRILLS) {
 ui.vlProgression.add(new Option('From the song (learn it first)', SONG_PROGRESSION))
 for (const p of PROGRESSIONS) ui.vlProgression.add(new Option(p.label, p.id))
 for (const f of ANCHOR_FRETS) ui.anchorFret.add(new Option(String(f), String(f)))
+ui.keyLock.add(new Option('Listen (auto)', 'auto'))
+for (const minor of [false, true]) {
+  for (let pc = 0; pc < 12; pc++) ui.keyLock.add(new Option(`Lock: ${keyName({ root: pc, minor })}`, keyLockValue({ root: pc, minor })))
+}
 ui.droneNote.add(new Option('Auto (the key)', 'auto'))
 for (let pc = 0; pc < 12; pc++) ui.droneNote.add(new Option(noteNameIn(pc, pc), String(pc)))
 
@@ -224,7 +238,7 @@ for (const s of WALK_SPEEDS) ui.walkSpeed.add(new Option(s ? `Every ${s} s` : 'O
 if (!bridge) ui.mic.disabled = true
 
 const HELP: Record<AppMode, string> = {
-  scales: 'Glasses: scroll to change scale, tap to hold the chord, double-tap to exit.',
+  scales: 'Glasses: tap to lock or unlock the key, scroll to change scale, double-tap to exit. The menu can listen for the key again.',
   song: 'Glasses: tap to start learning, then tap to hold. Scroll changes scale. Double-tap to exit.',
   triads: 'Glasses: scroll to change strings, tap to pause the walk (or step when it is off). Double-tap to exit.',
   notes: 'Play the marked note on your guitar. Tap to reveal it, scroll to skip. Double-tap to exit.',
@@ -236,6 +250,10 @@ function syncControls() {
   for (const [id, b] of scaleChips) b.setAttribute('aria-pressed', String(id === settings.scaleMode))
   for (const [id, b] of setChips) b.setAttribute('aria-pressed', String(id === settings.stringSet))
   ui.autoHint.hidden = settings.scaleMode !== 'auto'
+  ui.autoHint.textContent = settings.mode === 'scales' ? 'Auto plays the major or minor scale of the key.' : 'Auto picks the scale that fits each chord.'
+  ui.keyControls.hidden = settings.mode !== 'scales'
+  ui.keyLock.value = settings.keyLock
+  ui.keyStatus.textContent = keyStatusText()
   const voice = settings.mode === 'voice'
   ui.scalePicker.hidden = settings.mode === 'triads' || settings.mode === 'notes' || voice
   ui.triadControls.hidden = settings.mode !== 'triads' && !voice
@@ -272,8 +290,10 @@ function syncControls() {
     ui.action.textContent = walking ? (walkPaused ? 'Play' : 'Pause') : 'Next shape'
     ui.action.setAttribute('aria-pressed', String(walking && walkPaused))
   } else {
-    ui.action.textContent = heldChord ? 'Holding' : 'Hold'
-    ui.action.setAttribute('aria-pressed', String(!!heldChord))
+    const locked = settings.mode === 'scales' && settings.keyLock !== 'auto'
+    const scalesMode = settings.mode === 'scales'
+    ui.action.textContent = scalesMode ? (locked ? 'Key locked' : 'Lock key') : heldChord ? 'Holding' : 'Hold'
+    ui.action.setAttribute('aria-pressed', String(scalesMode ? locked : !!heldChord))
   }
 }
 
@@ -299,16 +319,66 @@ function scaleBoard(chord: Chord | null): BoardSpec {
     : { kind: 'empty', startFret: settings.fretWindow }
 }
 
+/** Scales mode: the scale comes from the key, not from each chord. */
+function keyScale(): Scale | null {
+  const k = keyTracker.key
+  return k ? { root: k.root, id: resolveScale(settings.scaleMode, k.minor ? 'min' : 'maj') } : null
+}
+
+function keyStatusText(): string {
+  const k = keyTracker.key
+  if (settings.keyLock !== 'auto' && k) return `Locked to ${keyName(k)}. Pick "Listen (auto)" to follow the music again.`
+  if (keyTracker.phase === 'listening') return `Listening for the key... ${keyTracker.secondsLeft(Date.now())} s`
+  if (k) return `Heard ${keyName(k)}. It only changes if the song really changes key.`
+  return 'Play some music and it will find the key.'
+}
+
 function scalesScreen(): Screen {
-  const v = deriveView(detState, currentChord(), settings, !!heldChord)
+  const chord = detState.chord
+  const chordText = chord ? chordName(chord) : '...'
+  const scale = keyScale()
+  if (!scale) {
+    const left = keyTracker.secondsLeft(Date.now())
+    const status = keyTracker.phase !== 'listening' ? 'Play some music' : left > 0 ? `Listening... ${left}s` : 'Still listening...'
+    return {
+      layout: 'single',
+      texts: { chord: chordText, scale: status, notes: 'Finding the key' },
+      boards: [{ kind: 'empty', startFret: settings.fretWindow }],
+      chord: chordText,
+      sub: status,
+      notes: 'Finding the key...',
+    }
+  }
+  const locked = settings.keyLock !== 'auto'
+  const title = `${scaleName(scale)}${locked ? '  LOCKED' : ''}`
+  const notes = scaleNotes(scale).map(pc => noteNameIn(pc, scale.root)).join('   ')
   return {
     layout: 'single',
-    texts: { chord: v.chordText, scale: v.scaleText, notes: v.notesText },
-    boards: [scaleBoard(v.chord)],
-    chord: v.chord ? chordName(v.chord) : '...',
-    sub: v.scaleText,
-    notes: v.notesText,
+    texts: { chord: chordText, scale: title, notes },
+    boards: [{ kind: 'scale', root: scale.root, scale: scaleNotes(scale), startFret: settings.fretWindow }],
+    chord: chordText,
+    sub: title,
+    notes,
   }
+}
+
+/** Lock to the key we have, or unlock and follow the music again. */
+function toggleKeyLock() {
+  if (settings.keyLock !== 'auto') { update({ keyLock: 'auto' }); return }
+  if (keyTracker.key) update({ keyLock: keyLockValue(keyTracker.key) })
+}
+
+function relisten() {
+  keyTracker.start(Date.now())
+  if (settings.keyLock !== 'auto') update({ keyLock: 'auto' })
+  else { syncControls(); render(true) }
+}
+
+/** Apply the key setting: a locked key, or listen if we don't have one yet. */
+function applyKeyLock() {
+  const locked = parseKeyLock(settings.keyLock)
+  if (locked) keyTracker.lock(locked)
+  else if (keyTracker.phase === 'idle') keyTracker.start(Date.now())
 }
 
 function songScreen(): Screen {
@@ -511,7 +581,7 @@ function droneTarget(): number | null {
   }
   if (settings.mode === 'triads' && settings.practiceChord !== 'follow') return parseChord(settings.practiceChord)?.root ?? null
   if (settings.mode === 'notes') return droneAutoPc ?? 9
-  return detState.key?.root ?? currentChord()?.root ?? null
+  return keyTracker.key?.root ?? detState.key?.root ?? currentChord()?.root ?? null
 }
 
 function syncDrone() {
@@ -622,6 +692,7 @@ function update(patch: Partial<Settings>) {
   if ('vlDrill' in patch) { vlHeardWrong = null; vlFlash = null; noteListener.reset(); wrongListener.reset() }
   const newQuiz = ['noteString', 'naturalsOnly', 'fretWindow'].some(k => k in patch) || (patch.mode === 'notes' && settings.mode !== 'notes')
   settings = { ...settings, ...patch }
+  if ('keyLock' in patch) applyKeyLock()
   if (newQuiz && settings.mode === 'notes') nextTarget(false)
   saveSettings()
   restartWalk()
@@ -672,6 +743,8 @@ function primaryAction() {
     else walkStep++
     syncControls()
     render(true)
+  } else if (settings.mode === 'scales') {
+    toggleKeyLock()
   } else if (settings.mode === 'song' && !tracker.hasProgression && learnEndsAt === null) {
     startLearning()
   } else {
@@ -714,6 +787,8 @@ ui.naturalsOnly.onchange = () => update({ naturalsOnly: ui.naturalsOnly.checked 
 ui.walkSpeed.onchange = () => update({ walkSeconds: Number(ui.walkSpeed.value) })
 ui.fretWindow.onchange = () => update({ fretWindow: Number(ui.fretWindow.value) as FretWindow })
 ui.mic.onchange = () => update({ mic: ui.mic.value as MicSource })
+ui.keyLock.onchange = () => update({ keyLock: ui.keyLock.value })
+ui.relisten.onclick = relisten
 ui.vlProgression.onchange = () => update({ vlProgression: ui.vlProgression.value })
 ui.anchorFret.onchange = () => update({ anchorFret: Number(ui.anchorFret.value) })
 ui.droneOn.onchange = async () => {
@@ -744,6 +819,10 @@ function onFrame(s: DetectorState) {
   detState = s
   const now = Date.now()
   if (settings.mode === 'notes') listenForNote(s)
+  if (settings.keyLock === 'auto' && keyTracker.push(s.quiet || s.silent ? null : s.chroma, s.chord, now)) {
+    syncControls()
+    render(true)
+  }
   if (settings.mode === 'voice') {
     if (settings.vlDrill === 'melody') listenForTopNote(s)
     else followProgression(s.chord)
@@ -759,7 +838,9 @@ function onFrame(s: DetectorState) {
   }
   // The countdown changes once a second even if nothing else does.
   const sec = Math.floor(now / 1000)
-  render(sec !== lastSecond && learnEndsAt !== null)
+  const counting = learnEndsAt !== null || keyTracker.phase === 'listening'
+  if (sec !== lastSecond && keyTracker.phase === 'listening') ui.keyStatus.textContent = keyStatusText()
+  render(sec !== lastSecond && counting)
   lastSecond = sec
 }
 
@@ -801,6 +882,7 @@ async function restartMic() {
 
 // ------------------------------------------------------------------ boot
 
+applyKeyLock()
 syncControls()
 restartWalk()
 render(true)
@@ -830,6 +912,7 @@ if (bridge && glasses) {
         break
       case 'menu':
         if (input.id === MENU.nextScale) step(1)
+        else if (input.id === MENU.relisten) { if (settings.mode !== 'scales') setMode('scales'); relisten() }
         else if (input.id === MENU.prevScale) step(-1)
         else if (input.id === MENU.hold) primaryAction()
         else if (input.id === MENU.modeScales) setMode('scales')

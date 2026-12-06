@@ -28,7 +28,7 @@ shoot() { # scene, then tag=filename pairs
   pkill -f evenhub-simulator || true; sleep 1
 }
 
-shoot scales scales=1-scales-am-pentatonic mixo=6-scales-g7-mixolydian
+shoot scales scales=1-scales-am-pentatonic locked=6-scales-key-locked
 shoot song song=2-song-now-next
 shoot triads triads=3-triad-workout
 shoot notes notes-ask=4-note-trainer notes-yes=5-note-trainer-correct

@@ -3,7 +3,7 @@ Play along with any song and see the right scale on your glasses.
 Guitar Scales listens to the music around you, works out the chord being played, and draws a guitar fretboard showing a scale that fits it. Put on a track, pick up your guitar, and the notes to solo with appear right in front of you.
 
 FIVE MODES
-- Scales: hears the chord and shows a scale that fits it
+- Scales: listens for 6 seconds, finds the key, and shows its scale. It stays put through chord changes and only moves if the song changes key. Lock any key with one tap
 - Song: listens for 25 seconds, learns the progression, then shows two necks, the chord now and the chord coming next
 - Triads: walks root position, 1st and 2nd inversion shapes up and down the neck on any string set
 - Voice leading: four drills that show how each note moves to the next chord. Nearest shape, stay in one spot, guide tones (3rds and 7ths) and top note melody, where the mic checks you
@@ -17,9 +17,9 @@ Auto (picks the scale that fits each chord), Major, Minor, Pentatonic, Blues, Do
 
 CONTROLS
 - Scroll: change scale (Triads: string set, Voice leading: drill, Notes: skip)
-- Tap: hold the chord (Triads: pause the walk, Voice leading: next chord, Notes: reveal)
+- Tap: lock the key (Song: hold the chord, Triads: pause the walk, Voice leading: next chord, Notes: reveal)
 - Double tap: exit
-- Glasses menu: modes, fret range, microphone and drone
+- Glasses menu: listen for the key again, modes, fret range, microphone and drone
 
 PRIVATE AND OFFLINE
 Everything runs on your phone. No account, no internet and no AI service. Audio never leaves your device.

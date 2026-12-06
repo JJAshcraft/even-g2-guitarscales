@@ -37,9 +37,12 @@
   const scenes = {
     async scales() {
       tab(0); chip('mainScales', 'Pentatonic')
-      await play(chordMidis('Am'), 3); await ready('scales')
-      chip('mainScales', 'Auto')
-      await play(chordMidis('G7'), 3); await ready('mixo')
+      const glassesText = () => document.getElementById('sub').textContent
+      await play(chordMidis('Am'), 2); log('after 2s: ' + glassesText()); await ready('listening')
+      for (const c of ['F', 'C', 'G', 'Am', 'F', 'C', 'G', 'Am']) { await play(chordMidis(c), 2); log(`chord ${c}: ${glassesText()}`) }
+      await ready('scales')
+      document.getElementById('action').click(); await sleep(300); log('after lock: ' + glassesText())
+      await ready('locked')
     },
     async song() {
       tab(1); await sleep(500); chip('mainScales', 'Pentatonic')

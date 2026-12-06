@@ -8,7 +8,7 @@ An Even Hub app for the Even Realities G2 glasses. It listens to the music playi
 
 | Mode | What it does |
 |---|---|
-| **Scales** | Hears the chord and shows a scale that fits it. The root is the big dot with its letter and the other scale notes are plain dots. |
+| **Scales** | Listens for 6 seconds, finds the song's key, then shows that key's scale. The scale doesn't follow each chord. It only moves if the song really changes key (the new key has to hold for about 8 seconds, and relative keys like C major / A minor never count as a change). You can also lock any key, or lock the one it heard with a tap. The root is the big dot with its letter and the other scale notes are plain dots. |
 | **Song** | Listens for 25 seconds, learns the chord progression, then shows **two necks**: the scale for the chord now and for the chord coming next. |
 | **Triads** | Walks the three triad shapes (root position, 1st and 2nd inversion) up and down one string set. It follows the music or a practice chord you pick. The shape to play is bright and labelled R / 3 / 5, and the rest of the path is faint. |
 | **Voice leading** | Four drills on one neck: the chord to play now is filled in, the next chord's notes are rings, and arrows show which fingers move and how far. **Nearest shape** picks the closest voicing for each chord. **Stay in one spot** keeps the whole progression inside a dotted 5-fret box. **Guide tones** shows only the 3rd and 7th on two strings. **Top note melody** has you play the top voice of each chord, and the mic checks it. It uses a preset progression (pop, ii-V-I, blues...) or the song you taught it, and follows the music when it hears the chords. |
@@ -33,10 +33,10 @@ Scales: Auto (fits the chord), Major, Minor, Pentatonic, Blues, Dorian, Phrygian
 | Gesture | Scales / Song | Triads | Voice leading | Notes |
 |---|---|---|---|---|
 | Scroll | Change scale | Change string set | Change drill | Skip |
-| Tap | Hold the chord (Song: start learning first) | Pause the walk (or step, if walking is off) | Next chord (Melody: skip) | Reveal the answer |
+| Tap | Scales: lock / unlock the key. Song: start learning, then hold the chord | Pause the walk (or step, if walking is off) | Next chord (Melody: skip) | Reveal the answer |
 | Double tap | Exit | Exit | Exit | Exit |
 
-The glasses menu switches modes, moves up the neck (frets 0-12, 5-17, 12-24), switches between the phone mic and the glasses mic, and turns the drone on or off. The phone screen has the same controls as big buttons.
+The glasses menu can listen for the key again, switches modes, moves up the neck (frets 0-12, 5-17, 12-24), switches between the phone mic and the glasses mic, and turns the drone on or off. The phone screen has the same controls as big buttons.
 
 ## Run it
 

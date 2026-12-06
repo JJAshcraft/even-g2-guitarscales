@@ -74,6 +74,7 @@ export const MENU = {
   modeNotes: 9,
   modeVoice: 10,
   drone: 11,
+  relisten: 12,
 } as const
 
 // The glasses allow at most 10 menu items. ("Previous" is just a scroll up.)
@@ -81,8 +82,8 @@ function menu() {
   const item = (itemID: number, itemName: string) => new MenuItemProperty({ itemID, itemName })
   return new MenuContainerProperty({
     menuItems: [
-      item(MENU.nextScale, 'Next'),
-      item(MENU.hold, 'Hold / release'),
+      item(MENU.relisten, 'Listen for the key again'),
+      item(MENU.hold, 'Lock key / hold'),
       item(MENU.modeScales, 'Mode: Scales'),
       item(MENU.modeSong, 'Mode: Learn the song'),
       item(MENU.modeTriads, 'Mode: Triad workout'),

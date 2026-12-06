@@ -59,6 +59,7 @@
       summary { cursor: pointer; color: var(--muted); font-size: 15px; }
 
       #start { font-size: 18px; font-weight: 700; color: var(--on); background: var(--accent); border-radius: 14px; padding: 16px; }
+      button.wide { border-radius: 10px; padding: 10px; font-size: 15px; align-self: end; }
       #help { color: var(--muted); font-size: 13px; text-align: center; margin: 0; }
     </style>
   </head>
@@ -87,6 +88,15 @@
       <section id="next" hidden>
         <p id="nextLabel">Next: ?</p>
         <canvas id="board2" width="576" height="144"></canvas>
+      </section>
+
+      <section id="keyControls">
+        <h2>Key</h2>
+        <div class="row2" style="margin-top:0">
+          <label>Key<select id="keyLock"></select></label>
+          <button id="relisten" class="wide">Listen again (6 s)</button>
+        </div>
+        <p class="hint" id="keyStatus"></p>
       </section>
 
       <section id="scalePicker">

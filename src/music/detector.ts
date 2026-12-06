@@ -98,6 +98,16 @@ function correlate(a: ArrayLike<number>, profile: number[], shift: number): numb
   return da === 0 ? 0 : num / Math.sqrt(da * db)
 }
 
+/** Every key with its profile correlation, best first. */
+export function rankKeys(chroma: ArrayLike<number>): { key: Key; score: number }[] {
+  const out: { key: Key; score: number }[] = []
+  for (let root = 0; root < 12; root++) {
+    out.push({ key: { root, minor: false }, score: correlate(chroma, MAJOR_PROFILE, root) })
+    out.push({ key: { root, minor: true }, score: correlate(chroma, MINOR_PROFILE, root) })
+  }
+  return out.sort((a, b) => b.score - a.score)
+}
+
 export function estimateKey(chroma: ArrayLike<number>): Key | null {
   let best: Key | null = null
   let bestScore = 0.3 // below this it's noise

@@ -53,6 +53,8 @@ export interface Settings {
   /** 0..1 */
   droneVolume: number
   droneVoice: DroneVoice
+  /** Scales mode: 'auto' listens for the key; else a locked key like '9m' (A minor) or '0' (C major). */
+  keyLock: string
 }
 
 export const ANCHOR_FRETS = [3, 5, 7, 9, 12] as const
@@ -88,6 +90,7 @@ export const DEFAULT_SETTINGS: Settings = {
   droneFifth: true,
   droneVolume: 0.6,
   droneVoice: 'tanpura',
+  keyLock: 'auto',
   scaleMode: 'auto',
   fretWindow: 0,
   // The glasses mic is tuned for speech; the phone mic usually hears music better.
@@ -108,6 +111,7 @@ export function parseSettings(raw: string | null | undefined): Settings {
       droneFifth: typeof p.droneFifth === 'boolean' ? p.droneFifth : DEFAULT_SETTINGS.droneFifth,
       droneVolume: typeof p.droneVolume === 'number' && p.droneVolume >= 0 && p.droneVolume <= 1 ? p.droneVolume : DEFAULT_SETTINGS.droneVolume,
       droneVoice: p.droneVoice === 'strings' ? 'strings' : 'tanpura',
+      keyLock: typeof p.keyLock === 'string' && /^(auto|([0-9]|1[01])m?)$/.test(p.keyLock) ? p.keyLock : 'auto',
       noteString: typeof p.noteString === 'number' && p.noteString >= 0 && p.noteString <= 5 ? p.noteString : 'all',
       naturalsOnly: typeof p.naturalsOnly === 'boolean' ? p.naturalsOnly : DEFAULT_SETTINGS.naturalsOnly,
       stringSet: STRING_SETS.some(x => x.id === p.stringSet) ? p.stringSet! : DEFAULT_SETTINGS.stringSet,
@@ -125,6 +129,20 @@ export function parseSettings(raw: string | null | undefined): Settings {
 export function cycleScale(mode: ScaleMode, dir: 1 | -1): ScaleMode {
   const i = Math.max(0, SCALE_CHOICES.findIndex(m => m.id === mode))
   return SCALE_CHOICES[(i + dir + SCALE_CHOICES.length) % SCALE_CHOICES.length].id
+}
+
+/** '9m' → A minor, 'auto' → null. */
+export function parseKeyLock(v: string): { root: number; minor: boolean } | null {
+  const m = /^([0-9]|1[01])(m?)$/.exec(v)
+  return m ? { root: Number(m[1]), minor: m[2] === 'm' } : null
+}
+
+export function keyLockValue(k: { root: number; minor: boolean }): string {
+  return `${k.root}${k.minor ? 'm' : ''}`
+}
+
+export function keyName(k: { root: number; minor: boolean }): string {
+  return `${noteNameIn(k.root, k.minor ? (k.root + 3) % 12 : k.root)} ${k.minor ? 'minor' : 'major'}`
 }
 
 export function cycleDrill(id: VlDrill, dir: 1 | -1): VlDrill {
