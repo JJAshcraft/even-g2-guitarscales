@@ -75,9 +75,11 @@ export const MENU = {
   modeVoice: 10,
   drone: 11,
   relisten: 12,
+  modeCircle: 13,
 } as const
 
-// The glasses allow at most 10 menu items. ("Previous" is just a scroll up.)
+// The glasses allow at most 10 menu items. ("Previous" is just a scroll up;
+// the microphone is switched on the phone.)
 function menu() {
   const item = (itemID: number, itemName: string) => new MenuItemProperty({ itemID, itemName })
   return new MenuContainerProperty({
@@ -88,9 +90,9 @@ function menu() {
       item(MENU.modeSong, 'Mode: Learn the song'),
       item(MENU.modeTriads, 'Mode: Triad workout'),
       item(MENU.modeVoice, 'Mode: Voice leading'),
+      item(MENU.modeCircle, 'Mode: Circle of 5ths'),
       item(MENU.modeNotes, 'Mode: Note trainer'),
       item(MENU.frets, 'Move up the neck'),
-      item(MENU.mic, 'Switch microphone'),
       item(MENU.drone, 'Drone on / off'),
     ],
   })
@@ -162,7 +164,7 @@ export class GlassesDisplay {
   private textTimer: ReturnType<typeof setTimeout> | null = null
   private lastText = 0
   private tileSigs = new Map<number, string>()
-  private pendingBoards: { layout: Layout; specs: BoardSpec[] } | null = null
+  private pendingBoards: { layout: Layout; specs: BoardSpec[]; done: (() => void)[] } | null = null
   private drawing = false
   private queue: Promise<unknown> = Promise.resolve()
   /** Nothing may be sent before the startup page exists. */
@@ -247,9 +249,14 @@ export class GlassesDisplay {
    * Show one neck (single layout) or two (dual). Only the newest request is
    * kept while a transfer is running.
    */
-  showBoards(specs: BoardSpec[]): void {
-    this.pendingBoards = { layout: this.layout, specs }
-    if (this.ready && !this.drawing) void this.drain()
+  showBoards(specs: BoardSpec[]): Promise<void> {
+    return new Promise(resolve => {
+      // A newer request replaces an older one still waiting; whoever waited
+      // for the old one is told when the newer one is on screen.
+      const done = [...(this.pendingBoards?.done ?? []), resolve]
+      this.pendingBoards = { layout: this.layout, specs, done }
+      if (this.ready && !this.drawing) void this.drain()
+    })
   }
 
   private async drain(): Promise<void> {
@@ -258,7 +265,7 @@ export class GlassesDisplay {
       while (this.pendingBoards) {
         const job = this.pendingBoards
         this.pendingBoards = null
-        if (job.layout !== this.layout) continue // stale: the page changed under it
+        if (job.layout !== this.layout) { job.done.forEach(f => f()); continue } // stale: the page changed under it
         const boards = LAYOUTS[this.layout].boards
         for (let b = 0; b < boards.length && b < job.specs.length; b++) {
           const tiles = await renderBoardPngs(job.specs[b], boards[b].h)
@@ -274,6 +281,7 @@ export class GlassesDisplay {
             else console.warn('updateImageRawData', id, res)
           }
         }
+        job.done.forEach(f => f())
       }
     } finally {
       this.drawing = false

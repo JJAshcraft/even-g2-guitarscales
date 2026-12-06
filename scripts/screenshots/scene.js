@@ -78,8 +78,14 @@
       await play([60 + pcOf[name]], 1.2, 0.2)
       await sleep(400); log('READY voice-melody-yes'); await sleep(3000)
     },
+    async circle() {
+      tab(4); await sleep(600)
+      const pick = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('change')) }
+      pick('cofScale', 'ionian'); pick('cofStart', '1'); pick('cofSeconds', '30') // Db major, next Ab
+      await ready('circle')
+    },
     async notes() {
-      tab(4); await sleep(800)
+      tab(5); await sleep(800)
       for (let round = 0; round < 5; round++) {
         const m = /String (\d), fret (\d+)/.exec(document.getElementById('notes').textContent)
         if (!m) { log('no target'); break }

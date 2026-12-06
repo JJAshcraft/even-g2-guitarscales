@@ -42,7 +42,7 @@ export const PHONE_PALETTE: Palette = { root: '#8dff99', note: '#46c454', faint:
 
 /** What to draw on one neck. */
 export type BoardSpec =
-  | { kind: 'scale'; root: number; scale: number[]; startFret: FretWindow }
+  | { kind: 'scale'; root: number; scale: number[]; startFret: FretWindow; rootName?: string }
   | { kind: 'triads'; shapes: TriadShape[]; active: number; strings: readonly number[]; startFret: FretWindow }
   | { kind: 'empty'; startFret: FretWindow }
   /** Note trainer: one spot to find. `answer` is shown once it's played or revealed. */
@@ -152,7 +152,7 @@ function drawScale(ctx: CanvasRenderingContext2D, spec: Extract<BoardSpec, { kin
         if (!inScale.has(pc)) continue
         const isRoot = pc === spec.root
         if ((pass === 'root') !== isRoot) continue
-        if (isRoot) labelledDot(ctx, neck, neck.x(f), neck.y(str), neck.rootR, noteNameIn(pc, spec.root), pal.root, pal.bg)
+        if (isRoot) labelledDot(ctx, neck, neck.x(f), neck.y(str), neck.rootR, spec.rootName ?? noteNameIn(pc, spec.root), pal.root, pal.bg)
         else {
           ctx.fillStyle = pal.note
           dot(ctx, neck.x(f), neck.y(str), neck.noteR)

@@ -32,4 +32,5 @@ shoot scales scales=1-scales-am-pentatonic locked=6-scales-key-locked
 shoot song song=2-song-now-next
 shoot triads triads=3-triad-workout
 shoot notes notes-ask=4-note-trainer notes-yes=5-note-trainer-correct
+shoot circle circle=10-circle-of-fifths
 shoot voice voice-nearest=7-voice-leading-nearest voice-spot=8-voice-leading-stay voice-guide=9-voice-leading-guide-tones

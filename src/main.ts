@@ -11,10 +11,11 @@ import {
   VL_DRILLS,
   describeMoves,
   planVoicings,
-  progressionLabel,
+  presetIn,
   topVoice,
 } from './music/voiceLeading'
 import { Drone, type DroneVoice } from './audio/drone'
+import { CIRCLE_SCALES, CIRCLE_TIMES, circleKey, circleRoot, type CircleDir } from './music/circle'
 import { BOARD_H, PHONE_PALETTE, drawBoard, type BoardSpec, type FretWindow } from './glasses/fretboard'
 import { GlassesDisplay, MENU, parseInput, type Layout } from './glasses/display'
 import { startBrowserMic } from './audio/browserMic'
@@ -87,7 +88,7 @@ let learnFailed = false
 /** Triads: walk position, and whether the walk is paused. */
 let walkStep = 0
 let walkPaused = false
-let walkTimer: ReturnType<typeof setInterval> | null = null
+let walkTimer: ReturnType<typeof setTimeout> | null = null
 /** Note trainer. */
 let target: NoteTarget | null = null
 let quizPhase: 'ask' | 'right' | 'revealed' = 'ask'
@@ -97,6 +98,10 @@ let lastAnswerPc: number | null = null
 let quizArmedAt = 0
 let quizTimer: ReturnType<typeof setTimeout> | null = null
 const score = { right: 0, total: 0, streak: 0 }
+/** Circle mode: how many moves round the circle, paused, and when the next move is due. */
+let cofStep = 0
+let cofPaused = false
+let walkDueAt: number | null = null
 const noteListener = new NoteListener(3)
 const wrongListener = new NoteListener(6)
 /** Voice leading: position in the progression, chord following, melody drill. */
@@ -148,6 +153,8 @@ const ui = {
   vlHint: $('vlHint'),
   vlProgression: $<HTMLSelectElement>('vlProgression'),
   anchorFret: $<HTMLSelectElement>('anchorFret'),
+  vlKey: $<HTMLSelectElement>('vlKey'),
+  vlKeyLabel: $('vlKeyLabel'),
   anchorLabel: $('anchorLabel'),
   practiceChordLabel: $('practiceChordLabel'),
   walkLabel: $('walkLabel'),
@@ -161,12 +168,18 @@ const ui = {
   keyLock: $<HTMLSelectElement>('keyLock'),
   relisten: $<HTMLButtonElement>('relisten'),
   keyStatus: $('keyStatus'),
+  circleControls: $('circleControls'),
+  cofDirs: $('cofDirs'),
+  cofScale: $<HTMLSelectElement>('cofScale'),
+  cofStart: $<HTMLSelectElement>('cofStart'),
+  cofSeconds: $<HTMLSelectElement>('cofSeconds'),
+  cofRestart: $<HTMLButtonElement>('cofRestart'),
 }
 
 // ---- build the pickers once
 
 const modeTabs = new Map<AppMode, HTMLButtonElement>()
-for (const [id, label] of [['scales', 'Scales'], ['song', 'Song'], ['triads', 'Triads'], ['voice', 'Voice'], ['notes', 'Notes']] as const) {
+for (const [id, label] of [['scales', 'Scales'], ['song', 'Song'], ['triads', 'Triads'], ['voice', 'Voice'], ['circle', 'Circle'], ['notes', 'Notes']] as const) {
   const b = document.createElement('button')
   b.textContent = label
   b.onclick = () => setMode(id)
@@ -219,7 +232,21 @@ for (const d of VL_DRILLS) {
 }
 ui.vlProgression.add(new Option('From the song (learn it first)', SONG_PROGRESSION))
 for (const p of PROGRESSIONS) ui.vlProgression.add(new Option(p.label, p.id))
+ui.vlKey.add(new Option('As written', 'orig'))
+for (let pc = 0; pc < 12; pc++) ui.vlKey.add(new Option(noteNameIn(pc, pc), String(pc)))
 for (const f of ANCHOR_FRETS) ui.anchorFret.add(new Option(String(f), String(f)))
+const dirChips = new Map<CircleDir, HTMLButtonElement>()
+for (const [id, label] of [['fifths', 'Up in 5ths (C G D)'], ['fourths', 'Up in 4ths (C F Bb)']] as const) {
+  const b = document.createElement('button')
+  b.textContent = label
+  b.onclick = () => update({ cofDir: id })
+  ui.cofDirs.appendChild(b)
+  dirChips.set(id, b)
+}
+for (const s of CIRCLE_SCALES) ui.cofScale.add(new Option(s.label, s.id))
+for (const pc of [0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5]) ui.cofStart.add(new Option(circleKey(pc, 'ionian').rootName, String(pc)))
+for (const t of CIRCLE_TIMES) ui.cofSeconds.add(new Option(t ? `${t} s` : 'Off (scroll to move)', String(t)))
+
 ui.keyLock.add(new Option('Listen (auto)', 'auto'))
 for (const minor of [false, true]) {
   for (let pc = 0; pc < 12; pc++) ui.keyLock.add(new Option(`Lock: ${keyName({ root: pc, minor })}`, keyLockValue({ root: pc, minor })))
@@ -242,6 +269,7 @@ const HELP: Record<AppMode, string> = {
   song: 'Glasses: tap to start learning, then tap to hold. Scroll changes scale. Double-tap to exit.',
   triads: 'Glasses: scroll to change strings, tap to pause the walk (or step when it is off). Double-tap to exit.',
   notes: 'Play the marked note on your guitar. Tap to reveal it, scroll to skip. Double-tap to exit.',
+  circle: 'Glasses: tap to pause, scroll to move round the circle by hand. Double-tap to exit.',
   voice: 'Glasses: tap for the next chord, scroll to change the drill. It also follows the music. Double-tap to exit.',
 }
 
@@ -255,14 +283,26 @@ function syncControls() {
   ui.keyLock.value = settings.keyLock
   ui.keyStatus.textContent = keyStatusText()
   const voice = settings.mode === 'voice'
-  ui.scalePicker.hidden = settings.mode === 'triads' || settings.mode === 'notes' || voice
+  ui.scalePicker.hidden = settings.mode === 'triads' || settings.mode === 'notes' || voice || settings.mode === 'circle'
   ui.triadControls.hidden = settings.mode !== 'triads' && !voice
   ui.practiceChordLabel.hidden = voice
   ui.walkLabel.textContent = voice ? 'Next chord (when no music)' : 'Walk up and down'
   ui.voiceControls.hidden = !voice
+  ui.circleControls.hidden = settings.mode !== 'circle'
+  for (const [id, b] of dirChips) b.setAttribute('aria-pressed', String(id === settings.cofDir))
+  ui.cofScale.value = settings.cofScale
+  ui.cofStart.value = String(settings.cofStart)
+  ui.cofSeconds.value = String(settings.cofSeconds)
   for (const [id, b] of drillChips) b.setAttribute('aria-pressed', String(id === settings.vlDrill))
   ui.vlHint.textContent = VL_HINTS[settings.vlDrill]
+  // Show each preset in the chosen key.
+  for (const opt of ui.vlProgression.options) {
+    const p = presetIn(opt.value, settings.vlKey)
+    if (p) opt.text = p.label
+  }
   ui.vlProgression.value = settings.vlProgression
+  ui.vlKey.value = String(settings.vlKey)
+  ui.vlKeyLabel.hidden = settings.vlProgression === SONG_PROGRESSION
   ui.anchorFret.value = String(settings.anchorFret)
   ui.anchorLabel.textContent = settings.vlDrill === 'spot' ? 'Stay around fret' : 'Start near fret'
   ui.droneOn.checked = settings.droneOn
@@ -282,6 +322,10 @@ function syncControls() {
   if (settings.mode === 'notes') {
     ui.action.textContent = quizPhase === 'ask' ? 'Reveal' : 'Next'
     ui.action.setAttribute('aria-pressed', 'false')
+  } else if (settings.mode === 'circle') {
+    const timed = settings.cofSeconds > 0
+    ui.action.textContent = timed ? (cofPaused ? 'Play' : 'Pause') : 'Next key'
+    ui.action.setAttribute('aria-pressed', String(timed && cofPaused))
   } else if (voice) {
     ui.action.textContent = settings.vlDrill === 'melody' ? 'Skip' : 'Next chord'
     ui.action.setAttribute('aria-pressed', 'false')
@@ -429,7 +473,19 @@ function triadsScreen(): Screen {
     }
   }
   const shapes = findTriadShapes(chord, set.id, settings.fretWindow, settings.fretWindow + 12)
+  const avg = (i: number) => shapes[i].notes.reduce((n, x) => n + x.fret, 0) / 3
+  const name = chordName(chord)
+  if (name !== triadChordName && shapes.length) {
+    // New chord: carry on from the shape nearest to where the hand already is.
+    if (triadChordName !== null && triadPos !== null) {
+      let k = 0
+      for (let i = 1; i < shapes.length; i++) if (Math.abs(avg(i) - triadPos) < Math.abs(avg(k) - triadPos)) k = i
+      walkStep = k
+    }
+    triadChordName = name
+  }
   const active = walkIndex(walkStep, shapes.length)
+  if (shapes[active]) triadPos = avg(active)
   const shape = shapes[active]
   const notes = shape
     ? `${INVERSION_NAMES[shape.inversion]}    ${shape.notes.map(n => `${noteNameIn(n.pc, chord.root)}(${n.label})`).join(' ')}`
@@ -465,10 +521,31 @@ function notesScreen(): Screen {
 
 function vlChords(): Chord[] {
   if (settings.vlProgression === SONG_PROGRESSION) return tracker.hasProgression ? tracker.loop() : []
-  return PROGRESSIONS.find(p => p.id === settings.vlProgression)?.chords ?? []
+  return presetIn(settings.vlProgression, settings.vlKey)?.chords ?? []
 }
 
 const vlAnchor = () => Math.min(Math.max(settings.anchorFret, settings.fretWindow + 2), settings.fretWindow + 10)
+
+function circleScreen(): Screen {
+  const cur = circleKey(circleRoot(settings.cofStart, cofStep, settings.cofDir), settings.cofScale)
+  const nxt = circleKey(circleRoot(settings.cofStart, cofStep + 1, settings.cofDir), settings.cofScale)
+  const left = walkDueAt !== null ? Math.max(0, Math.ceil((walkDueAt - Date.now()) / 1000)) : null
+  const clock = settings.cofSeconds === 0 ? '' : cofPaused ? 'PAUSED' : left !== null ? `${left}s` : ''
+  const sig = (k: typeof cur) => (k.signature ? `  ${k.signature}` : '')
+  const interval = settings.cofDir === 'fifths' ? '5th up' : '4th up'
+  const board = (k: typeof cur): BoardSpec => ({
+    kind: 'scale', root: k.root, scale: scaleNotes({ root: k.root, id: k.id }), startFret: settings.fretWindow, rootName: k.rootName,
+  })
+  return {
+    layout: 'dual',
+    texts: { now: `NOW   ${cur.name}${sig(cur)}      ${clock}`, next: `NEXT   ${nxt.name}${sig(nxt)}    (${interval})` },
+    boards: [board(cur), board(nxt)],
+    chord: cur.rootName,
+    sub: `${cur.name}${cur.signature ? ` · ${cur.signature}` : ''}${clock ? ` · ${clock}` : ''}`,
+    notes: cur.notes.join('   '),
+    nextLabel: `Next: ${nxt.name}${nxt.signature ? ` · ${nxt.signature}` : ''}  (${interval})  ·  ${nxt.notes.join(' ')}`,
+  }
+}
 
 function voiceScreen(): Screen {
   const chords = vlChords()
@@ -497,6 +574,7 @@ function voiceScreen(): Screen {
   })
   const cur = chords[i]
   const nx = chords[j]
+  const spell = presetIn(settings.vlProgression, settings.vlKey)?.name ?? chordName
   const now = plan[i]
   const next = plan[j]
   const title = drill.id === 'spot' ? `Stay around fret ${anchor}` : drill.title
@@ -514,18 +592,18 @@ function voiceScreen(): Screen {
     const tally = `${vlScore.right}/${vlScore.total}${vlScore.streak >= 3 ? `  streak ${vlScore.streak}` : ''}`
     notes = vlFlash ?? (vlHeardWrong ? `Heard ${vlHeardWrong}, try again` : `Play the top note: ${noteNameIn(top.pc, cur.root)}     ${tally}`)
   } else {
-    notes = next ? describeMoves(now, next, cur.root, nx.root) : ''
+    notes = next ? describeMoves(now, next, cur.root, nx.root, presetIn(settings.vlProgression, settings.vlKey)?.note) : ''
   }
   return {
     layout: 'single',
-    texts: { chord: `${chordName(cur)} > ${chordName(nx)}`, scale: title, notes },
+    texts: { chord: `${spell(cur)} > ${spell(nx)}`, scale: title, notes },
     boards: [{
       kind: 'voicing', now: now ?? [], next: nextShown, strings, startFret: settings.fretWindow,
       zone: drill.id === 'spot' ? [anchor - 2, anchor + 2] : null, focus,
     }],
-    chord: chordName(cur),
-    sub: `${title}  ·  next ${chordName(nx)}`,
-    notes: `${notes}    ·    ${progressionLabel(chords)}`,
+    chord: spell(cur),
+    sub: `${title}  ·  next ${spell(nx)}`,
+    notes: `${notes}    ·    ${chords.map(spell).join('  ')}`,
   }
 }
 
@@ -575,9 +653,11 @@ function listenForTopNote(s: DetectorState) {
 
 function droneTarget(): number | null {
   if (!settings.droneOn) return null
+  // Circle mode: the drone moves with every key, whatever note is picked.
+  if (settings.mode === 'circle') return circleRoot(settings.cofStart, cofStep, settings.cofDir)
   if (settings.droneNote !== 'auto') return settings.droneNote
   if (settings.mode === 'voice' && settings.vlProgression !== SONG_PROGRESSION) {
-    return PROGRESSIONS.find(p => p.id === settings.vlProgression)?.key ?? null
+    return presetIn(settings.vlProgression, settings.vlKey)?.key ?? null
   }
   if (settings.mode === 'triads' && settings.practiceChord !== 'follow') return parseChord(settings.practiceChord)?.root ?? null
   if (settings.mode === 'notes') return droneAutoPc ?? 9
@@ -587,18 +667,20 @@ function droneTarget(): number | null {
 function syncDrone() {
   let pc = droneTarget()
   // Following the music: don't jump on every wobble of the key estimate.
-  if (settings.droneOn && settings.droneNote === 'auto' && pc !== null && pc !== droneAutoPc) {
+  if (settings.droneOn && settings.droneNote === 'auto' && settings.mode !== 'circle' && pc !== null && pc !== droneAutoPc) {
     const now = Date.now()
     if (pc !== droneCandidate) { droneCandidate = pc; droneCandidateSince = now }
     if (droneAutoPc !== null && now - droneCandidateSince < 3000) pc = droneAutoPc
   }
-  if (settings.droneNote === 'auto' && pc !== null) droneAutoPc = pc
+  if (settings.droneNote === 'auto' && settings.mode !== 'circle' && pc !== null) droneAutoPc = pc
   if (pc === null && settings.droneOn) pc = droneAutoPc
   drone.set({ pc, fifth: settings.droneFifth, volume: settings.droneVolume, voice: settings.droneVoice })
 }
 
 let lastBoardsKey = ''
 let lastLayout: Layout = 'single'
+/** Resolves once the latest boards are fully on the glasses. */
+let boardsShown: Promise<void> = Promise.resolve()
 
 function render(force = false) {
   const screen =
@@ -606,6 +688,7 @@ function render(force = false) {
     : settings.mode === 'triads' ? triadsScreen()
     : settings.mode === 'notes' ? notesScreen()
     : settings.mode === 'voice' ? voiceScreen()
+    : settings.mode === 'circle' ? circleScreen()
     : scalesScreen()
 
   // Phone.
@@ -630,7 +713,7 @@ function render(force = false) {
     lastBoardsKey = key
     drawBoard(ui.board.getContext('2d')!, screen.boards[0], PHONE_PALETTE, BOARD_H)
     if (screen.boards[1]) drawBoard(ui.board2.getContext('2d')!, screen.boards[1], PHONE_PALETTE, BOARD_H)
-    glasses?.showBoards(screen.boards)
+    if (glasses) boardsShown = glasses.showBoards(screen.boards)
   }
   for (const [slot, text] of Object.entries(screen.texts)) glasses?.setText(slot as never, text)
   syncDrone()
@@ -688,11 +771,12 @@ function listenForNote(s: DetectorState) {
 
 function update(patch: Partial<Settings>) {
   const micChanged = patch.mic !== undefined && patch.mic !== settings.mic
-  if ('vlProgression' in patch && patch.vlProgression !== settings.vlProgression) { vlIndex = 0; vlFollowName = null }
+  if (('vlProgression' in patch && patch.vlProgression !== settings.vlProgression) || ('vlKey' in patch && patch.vlKey !== settings.vlKey)) { vlIndex = 0; vlFollowName = null }
   if ('vlDrill' in patch) { vlHeardWrong = null; vlFlash = null; noteListener.reset(); wrongListener.reset() }
   const newQuiz = ['noteString', 'naturalsOnly', 'fretWindow'].some(k => k in patch) || (patch.mode === 'notes' && settings.mode !== 'notes')
   settings = { ...settings, ...patch }
   if ('keyLock' in patch) applyKeyLock()
+  if (['cofScale', 'cofStart', 'cofDir'].some(k => k in patch) || (patch.mode === 'circle' && settings.mode !== 'circle')) { cofStep = 0; cofPaused = false }
   if (newQuiz && settings.mode === 'notes') nextTarget(false)
   saveSettings()
   restartWalk()
@@ -743,6 +827,11 @@ function primaryAction() {
     else walkStep++
     syncControls()
     render(true)
+  } else if (settings.mode === 'circle') {
+    if (settings.cofSeconds > 0) cofPaused = !cofPaused
+    else cofStep++
+    syncControls()
+    render(true)
   } else if (settings.mode === 'scales') {
     toggleKeyLock()
   } else if (settings.mode === 'song' && !tracker.hasProgression && learnEndsAt === null) {
@@ -757,27 +846,65 @@ function step(dir: 1 | -1) {
   if (settings.mode === 'notes') nextTarget()
   else if (settings.mode === 'triads') update({ stringSet: cycleStringSet(settings.stringSet, dir) })
   else if (settings.mode === 'voice') update({ vlDrill: cycleDrill(settings.vlDrill, dir) })
+  else if (settings.mode === 'circle') { cofStep += dir; restartWalk(); render(true) }
   else update({ scaleMode: cycleScale(settings.scaleMode, dir) })
 }
 
+let walkGen = 0
+/** Triads: the chord being walked, and where on the neck the current shape sits. */
+let triadChordName: string | null = null
+let triadPos: number | null = null
+
+/**
+ * Triads walk: the next shape comes `walkSeconds` after the current one is
+ * fully on the glasses. Images can take a second or two over Bluetooth, so
+ * a plain interval would outrun the display and skip or tear shapes.
+ */
+function scheduleWalk(gen: number, tick: () => void) {
+  // Read boardsShown a moment later, after any render() in the same call has replaced it.
+  void Promise.resolve().then(() => boardsShown).then(() => {
+    if (gen !== walkGen) return
+    const secs = settings.mode === 'circle' ? settings.cofSeconds : settings.walkSeconds
+    walkDueAt = Date.now() + secs * 1000
+    walkTimer = setTimeout(() => {
+      if (gen !== walkGen) return
+      walkDueAt = null // no countdown while the next picture is on its way
+      tick()
+      scheduleWalk(gen, tick)
+    }, secs * 1000)
+  })
+}
+
 function restartWalk() {
-  if (walkTimer) clearInterval(walkTimer)
+  if (walkTimer) clearTimeout(walkTimer)
   walkTimer = null
+  walkDueAt = null
+  const gen = ++walkGen
+  if (settings.mode === 'circle') {
+    if (settings.cofSeconds <= 0) return
+    // The countdown starts once both necks are on the glasses.
+    scheduleWalk(gen, () => {
+      if (cofPaused) return
+      cofStep++
+      render()
+    })
+    return
+  }
   if (settings.mode === 'voice' && settings.vlDrill !== 'melody' && settings.walkSeconds > 0) {
     // Step through the progression on a timer, unless the music is driving it.
-    walkTimer = setInterval(() => {
+    scheduleWalk(gen, () => {
       if (Date.now() - vlFollowedAt < 4000) return
       vlIndex++
       render()
-    }, settings.walkSeconds * 1000)
+    })
     return
   }
   if (settings.mode !== 'triads' || settings.walkSeconds <= 0) return
-  walkTimer = setInterval(() => {
+  scheduleWalk(gen, () => {
     if (walkPaused) return
     walkStep++
     render()
-  }, settings.walkSeconds * 1000)
+  })
 }
 
 ui.action.onclick = primaryAction
@@ -787,9 +914,16 @@ ui.naturalsOnly.onchange = () => update({ naturalsOnly: ui.naturalsOnly.checked 
 ui.walkSpeed.onchange = () => update({ walkSeconds: Number(ui.walkSpeed.value) })
 ui.fretWindow.onchange = () => update({ fretWindow: Number(ui.fretWindow.value) as FretWindow })
 ui.mic.onchange = () => update({ mic: ui.mic.value as MicSource })
+ui.cofScale.onchange = () => update({ cofScale: ui.cofScale.value as typeof settings.cofScale })
+ui.cofStart.onchange = () => update({ cofStart: Number(ui.cofStart.value) })
+ui.cofSeconds.onchange = () => update({ cofSeconds: Number(ui.cofSeconds.value) })
+ui.cofRestart.onclick = () => { cofStep = 0; cofPaused = false; restartWalk(); syncControls(); render(true) }
+// The circle countdown ticks on the glasses and phone even with no audio coming in.
+setInterval(() => { if (settings.mode === 'circle' && settings.cofSeconds > 0 && !cofPaused) render() }, 1000)
 ui.keyLock.onchange = () => update({ keyLock: ui.keyLock.value })
 ui.relisten.onclick = relisten
 ui.vlProgression.onchange = () => update({ vlProgression: ui.vlProgression.value })
+ui.vlKey.onchange = () => update({ vlKey: ui.vlKey.value === 'orig' ? 'orig' : Number(ui.vlKey.value) })
 ui.anchorFret.onchange = () => update({ anchorFret: Number(ui.anchorFret.value) })
 ui.droneOn.onchange = async () => {
   const on = ui.droneOn.checked
@@ -922,7 +1056,7 @@ if (bridge && glasses) {
         else if (input.id === MENU.modeVoice) setMode('voice')
         else if (input.id === MENU.drone) { void drone.unlock(); update({ droneOn: !settings.droneOn }) }
         else if (input.id === MENU.frets) update({ fretWindow: cycleFretWindow(settings.fretWindow) })
-        else if (input.id === MENU.mic) update({ mic: settings.mic === 'phone' ? 'glasses' : 'phone' })
+        else if (input.id === MENU.modeCircle) setMode('circle')
         break
       case 'foreground':
         if (input.active && !micOn) void startMic()

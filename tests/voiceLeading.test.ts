@@ -6,6 +6,7 @@ import {
   guideTones,
   movement,
   planVoicings,
+  presetIn,
   topVoice,
   triadTones,
   voiceMoves,
@@ -71,5 +72,21 @@ describe('planVoicings', () => {
   it('melody: the top voice is on the highest string', () => {
     const plan = planVoicings([C], { drill: 'melody', strings: set('321'), minFret: 0, maxFret: 12, anchor: 5 })
     expect(topVoice(plan[0]!).string).toBe(5)
+  })
+})
+
+describe('presetIn', () => {
+  it('transposes a preset to the chosen key', () => {
+    expect(presetIn('pop', 'orig')!.label).toBe('C  Am  F  G')
+    const inD = presetIn('pop', 2)!
+    expect(inD.key).toBe(2)
+    expect(inD.label).toBe('D  Bm  G  A')
+    expect(presetIn('iiVI', 7)!.label).toBe('Am7  D7  Gmaj7 (ii V I)')
+    expect(presetIn('axis', 4)!.label).toBe('Em  C  G  D') // A minor preset moved to E
+    expect(presetIn('axis', 10)!.label).toBe('Bbm  Gb  Db  Ab')
+    expect(presetIn('pop', 1)!.label).toBe('Db  Bbm  Gb  Ab')
+    expect(presetIn('pop', 6)!.label).toBe('F#  D#m  B  C#')
+    expect(presetIn('blues', 4)!.chords.length).toBe(6)
+    expect(presetIn('nope', 0)).toBeNull()
   })
 })

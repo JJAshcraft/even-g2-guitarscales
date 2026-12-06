@@ -45,6 +45,19 @@ export interface Chord {
   quality: ChordQuality
 }
 
+/** Major keys written with flats (F, Bb, Eb, Ab, Db, Gb). */
+const FLAT_MAJOR_KEYS = new Set([5, 10, 3, 8, 1, 6])
+export function keyUsesFlats(root: number, minor: boolean): boolean {
+  const major = minor ? (root + 3) % 12 : root
+  // F# major is usually written with sharps; its minor too (D# minor).
+  return FLAT_MAJOR_KEYS.has(major) && !(major === 6 && !minor)
+}
+
+/** Chord name spelled for a key: Gb (not F#) in Bb minor. */
+export function chordNameInKey(c: Chord, key: number, minor: boolean): string {
+  return noteName(c.root, keyUsesFlats(key, minor)) + CHORD_SUFFIX[c.quality]
+}
+
 export function chordName(c: Chord): string {
   return noteNameIn(c.root, c.root) + CHORD_SUFFIX[c.quality]
 }

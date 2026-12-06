@@ -11,7 +11,8 @@ An Even Hub app for the Even Realities G2 glasses. It listens to the music playi
 | **Scales** | Listens for 6 seconds, finds the song's key, then shows that key's scale. The scale doesn't follow each chord. It only moves if the song really changes key (the new key has to hold for about 8 seconds, and relative keys like C major / A minor never count as a change). You can also lock any key, or lock the one it heard with a tap. The root is the big dot with its letter and the other scale notes are plain dots. |
 | **Song** | Listens for 25 seconds, learns the chord progression, then shows **two necks**: the scale for the chord now and for the chord coming next. |
 | **Triads** | Walks the three triad shapes (root position, 1st and 2nd inversion) up and down one string set. It follows the music or a practice chord you pick. The shape to play is bright and labelled R / 3 / 5, and the rest of the path is faint. |
-| **Voice leading** | Four drills on one neck: the chord to play now is filled in, the next chord's notes are rings, and arrows show which fingers move and how far. **Nearest shape** picks the closest voicing for each chord. **Stay in one spot** keeps the whole progression inside a dotted 5-fret box. **Guide tones** shows only the 3rd and 7th on two strings. **Top note melody** has you play the top voice of each chord, and the mic checks it. It uses a preset progression (pop, ii-V-I, blues...) or the song you taught it, and follows the music when it hears the chords. |
+| **Voice leading** | Four drills on one neck: the chord to play now is filled in, the next chord's notes are rings, and arrows show which fingers move and how far. **Nearest shape** picks the closest voicing for each chord. **Stay in one spot** keeps the whole progression inside a dotted 5-fret box. **Guide tones** shows only the 3rd and 7th on two strings. **Top note melody** has you play the top voice of each chord, and the mic checks it. It uses a preset progression (pop, ii-V-I, blues...) in any key you pick, or the song you taught it, and follows the music when it hears the chords. |
+| **Circle** | Any scale (major, minor, pentatonics, blues, the modes) round the circle of 5ths or 4ths, starting on any note. Two necks, this key on top and the next one under it, with key signatures ("Ab Major 4b"). A timer (5 to 60 s, or off) moves on to the next key; it starts counting only once both necks are on the glasses. Tap to pause, scroll to move by hand. With the drone on, it changes note with every key. |
 | **Notes** | Note memorization. A spot on the neck is marked and you play that note on your guitar. The mic checks it and keeps score. You can drill one string at a time and stick to natural notes at first. |
 
 | Song | Triads | Notes |
@@ -30,13 +31,13 @@ Scales: Auto (fits the chord), Major, Minor, Pentatonic, Blues, Dorian, Phrygian
 
 ## Glasses controls
 
-| Gesture | Scales / Song | Triads | Voice leading | Notes |
-|---|---|---|---|---|
-| Scroll | Change scale | Change string set | Change drill | Skip |
-| Tap | Scales: lock / unlock the key. Song: start learning, then hold the chord | Pause the walk (or step, if walking is off) | Next chord (Melody: skip) | Reveal the answer |
-| Double tap | Exit | Exit | Exit | Exit |
+| Gesture | Scales / Song | Triads | Voice leading | Circle | Notes |
+|---|---|---|---|---|---|
+| Scroll | Change scale | Change string set | Change drill | Previous / next key | Skip |
+| Tap | Scales: lock / unlock the key. Song: start learning, then hold the chord | Pause the walk (or step, if walking is off) | Next chord (Melody: skip) | Pause / play | Reveal the answer |
+| Double tap | Exit | Exit | Exit | Exit | Exit |
 
-The glasses menu can listen for the key again, switches modes, moves up the neck (frets 0-12, 5-17, 12-24), switches between the phone mic and the glasses mic, and turns the drone on or off. The phone screen has the same controls as big buttons.
+The glasses menu can listen for the key again, switches modes, moves up the neck (frets 0-12, 5-17, 12-24), and turns the drone on or off. The microphone is switched on the phone (the glasses menu holds at most 10 items). The phone screen has the same controls as big buttons.
 
 ## Run it
 
@@ -59,7 +60,7 @@ npm run publish:create                              # first time: creates the ap
 npx evenhub upload guitarscales.ehpk -m "changes"   # later versions (bump version in app.json first)
 ```
 
-Store screenshots live in `store-screenshots/`: nine 576x288 RGBA PNGs exported from the real Even Hub simulator, which is what the submission guidelines ask for. To regenerate them on Linux, run `scripts/screenshots/capture.sh`.
+Store screenshots live in `store-screenshots/`: ten 576x288 RGBA PNGs exported from the real Even Hub simulator, which is what the submission guidelines ask for. To regenerate them on Linux, run `scripts/screenshots/capture.sh`.
 
 `icon.png` is the store icon: 24x24, a guitar pick with a note dot, drawn in the 2x2-block `#F4F4F4` format Even Hub requires.
 
@@ -90,6 +91,8 @@ mic PCM (16 kHz s16le, 100 ms chunks)
 | `src/music/progression.ts` | Learns the progression, predicts the next chord |
 | `src/music/triads.ts` | Triad shapes on a string set, the up-and-down walk |
 | `src/music/voiceLeading.ts` | Voicings, the four drill plans, voice moves, preset progressions |
+| `src/music/circle.ts` | Circle of 5ths/4ths, key spelling and signatures |
+| `src/music/keyTracker.ts` | Scales mode: listen for the key, change only on a real key change |
 | `src/audio/drone.ts` | Tanpura and bowed-strings drone with a hall reverb (Web Audio) |
 | `src/music/noteTrainer.ts` | Random targets, single-note recognition |
 | `src/glasses/fretboard.ts` | Neck drawing (scale, triads, quiz) + PNG tiles |

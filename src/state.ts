@@ -9,6 +9,8 @@ import { FRET_WINDOWS, type FretWindow } from './glasses/fretboard'
 import { STRING_SETS, type StringSetId } from './music/triads'
 import { PROGRESSIONS, SONG_PROGRESSION, VL_DRILLS, type VlDrill } from './music/voiceLeading'
 import type { DroneVoice } from './audio/drone'
+import { CIRCLE_SCALES, CIRCLE_TIMES, type CircleDir } from './music/circle'
+import type { ScaleId } from './music/theory'
 import {
   chordName,
   noteNameIn,
@@ -21,8 +23,8 @@ import {
 } from './music/theory'
 
 export type MicSource = 'phone' | 'glasses'
-export type AppMode = 'scales' | 'song' | 'triads' | 'voice' | 'notes'
-export const APP_MODES: AppMode[] = ['scales', 'song', 'triads', 'voice', 'notes']
+export type AppMode = 'scales' | 'song' | 'triads' | 'voice' | 'circle' | 'notes'
+export const APP_MODES: AppMode[] = ['scales', 'song', 'triads', 'voice', 'circle', 'notes']
 
 export interface Settings {
   mode: AppMode
@@ -43,6 +45,8 @@ export interface Settings {
   vlDrill: VlDrill
   /** Voice leading: a PROGRESSIONS id, or 'song' for the learned song. */
   vlProgression: string
+  /** Voice leading: play the preset in this key ('orig' = as written). */
+  vlKey: 'orig' | number
   /** Voice leading: start near / stay around this fret. */
   anchorFret: number
   /** Drone through the phone's audio (headphones). */
@@ -55,6 +59,11 @@ export interface Settings {
   droneVoice: DroneVoice
   /** Scales mode: 'auto' listens for the key; else a locked key like '9m' (A minor) or '0' (C major). */
   keyLock: string
+  /** Circle mode: scale type, starting note, direction, seconds per key (0 = by hand). */
+  cofScale: ScaleId
+  cofStart: number
+  cofDir: CircleDir
+  cofSeconds: number
 }
 
 export const ANCHOR_FRETS = [3, 5, 7, 9, 12] as const
@@ -84,6 +93,7 @@ export const DEFAULT_SETTINGS: Settings = {
   naturalsOnly: true,
   vlDrill: 'nearest',
   vlProgression: 'pop',
+  vlKey: 'orig',
   anchorFret: 5,
   droneOn: false,
   droneNote: 'auto',
@@ -91,6 +101,10 @@ export const DEFAULT_SETTINGS: Settings = {
   droneVolume: 0.6,
   droneVoice: 'tanpura',
   keyLock: 'auto',
+  cofScale: 'ionian',
+  cofStart: 0,
+  cofDir: 'fifths',
+  cofSeconds: 10,
   scaleMode: 'auto',
   fretWindow: 0,
   // The glasses mic is tuned for speech; the phone mic usually hears music better.
@@ -105,12 +119,17 @@ export function parseSettings(raw: string | null | undefined): Settings {
       mode: APP_MODES.includes(p.mode as AppMode) ? p.mode! : 'scales',
       vlDrill: VL_DRILLS.some(d => d.id === p.vlDrill) ? p.vlDrill! : DEFAULT_SETTINGS.vlDrill,
       vlProgression: p.vlProgression === SONG_PROGRESSION || PROGRESSIONS.some(x => x.id === p.vlProgression) ? p.vlProgression! : DEFAULT_SETTINGS.vlProgression,
+      vlKey: typeof p.vlKey === 'number' && Number.isInteger(p.vlKey) && p.vlKey >= 0 && p.vlKey <= 11 ? p.vlKey : 'orig',
       anchorFret: (ANCHOR_FRETS as readonly number[]).includes(p.anchorFret as number) ? p.anchorFret! : DEFAULT_SETTINGS.anchorFret,
       droneOn: p.droneOn === true,
       droneNote: typeof p.droneNote === 'number' && Number.isInteger(p.droneNote) && p.droneNote >= 0 && p.droneNote <= 11 ? p.droneNote : 'auto',
       droneFifth: typeof p.droneFifth === 'boolean' ? p.droneFifth : DEFAULT_SETTINGS.droneFifth,
       droneVolume: typeof p.droneVolume === 'number' && p.droneVolume >= 0 && p.droneVolume <= 1 ? p.droneVolume : DEFAULT_SETTINGS.droneVolume,
       droneVoice: p.droneVoice === 'strings' ? 'strings' : 'tanpura',
+      cofScale: CIRCLE_SCALES.some(x => x.id === p.cofScale) ? p.cofScale! : DEFAULT_SETTINGS.cofScale,
+      cofStart: typeof p.cofStart === 'number' && Number.isInteger(p.cofStart) && p.cofStart >= 0 && p.cofStart <= 11 ? p.cofStart : 0,
+      cofDir: p.cofDir === 'fourths' ? 'fourths' : 'fifths',
+      cofSeconds: (CIRCLE_TIMES as readonly number[]).includes(p.cofSeconds as number) ? p.cofSeconds! : DEFAULT_SETTINGS.cofSeconds,
       keyLock: typeof p.keyLock === 'string' && /^(auto|([0-9]|1[01])m?)$/.test(p.keyLock) ? p.keyLock : 'auto',
       noteString: typeof p.noteString === 'number' && p.noteString >= 0 && p.noteString <= 5 ? p.noteString : 'all',
       naturalsOnly: typeof p.naturalsOnly === 'boolean' ? p.naturalsOnly : DEFAULT_SETTINGS.naturalsOnly,

@@ -22,8 +22,8 @@
       button[aria-pressed="true"] { background: var(--accent); color: var(--on); font-weight: 700; }
 
       /* Mode tabs */
-      #tabs { display: grid; grid-template-columns: repeat(5, 1fr); background: var(--card); border-radius: 12px; padding: 4px; gap: 4px; }
-      #tabs button { border-radius: 9px; padding: 10px 0; font-size: 14px; background: transparent; }
+      #tabs { display: grid; grid-template-columns: repeat(6, 1fr); background: var(--card); border-radius: 12px; padding: 4px; gap: 4px; }
+      #tabs button { border-radius: 9px; padding: 10px 0; font-size: 13px; background: transparent; }
       #tabs button[aria-pressed="true"] { background: var(--accent); }
 
       /* Now playing */
@@ -113,6 +113,9 @@
         <p class="hint" id="vlHint"></p>
         <div class="row2">
           <label>Progression<select id="vlProgression"></select></label>
+          <label id="vlKeyLabel">Key<select id="vlKey"></select></label>
+        </div>
+        <div class="row2">
           <label><span id="anchorLabel">Start near fret</span><select id="anchorFret"></select></label>
         </div>
       </section>
@@ -124,6 +127,20 @@
           <label id="practiceChordLabel">Chord<select id="practiceChord"></select></label>
           <label><span id="walkLabel">Walk up and down</span><select id="walkSpeed"></select></label>
         </div>
+      </section>
+
+      <section id="circleControls" hidden>
+        <h2>Circle</h2>
+        <div class="chips" id="cofDirs"></div>
+        <div class="row2">
+          <label>Scale<select id="cofScale"></select></label>
+          <label>Start on<select id="cofStart"></select></label>
+        </div>
+        <div class="row2">
+          <label>Next key every<select id="cofSeconds"></select></label>
+          <button id="cofRestart" class="wide">Start over</button>
+        </div>
+        <p class="hint">Tap the glasses to pause, scroll to move by hand. The drone follows each key.</p>
       </section>
 
       <section id="notesControls" hidden>
