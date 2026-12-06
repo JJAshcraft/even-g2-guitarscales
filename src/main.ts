@@ -1,22 +1,29 @@
 import { AudioInputSource, waitForEvenAppBridge, type EvenAppBridge } from '@evenrealities/even_hub_sdk'
 import { ChordDetector, type DetectorState } from './music/detector'
-import { NOTE_NAMES, SCALE_MODES, chordName, type Chord, type ScaleMode } from './music/theory'
-import { PHONE_PALETTE, drawFretboard, type FretWindow } from './glasses/fretboard'
-import { GlassesDisplay, MENU, parseInput } from './glasses/display'
+import { ProgressionTracker } from './music/progression'
+import { INVERSION_NAMES, STRING_SETS, findTriadShapes, walkIndex, type StringSetId } from './music/triads'
+import { NOTE_NAMES, chordName, noteNameIn, scaleName, type Chord, type ScaleMode } from './music/theory'
+import { BOARD_H, PHONE_PALETTE, drawBoard, type BoardSpec, type FretWindow } from './glasses/fretboard'
+import { GlassesDisplay, MENU, parseInput, type Layout } from './glasses/display'
 import { startBrowserMic } from './audio/browserMic'
 import {
+  SCALE_CHOICES,
+  WALK_SPEEDS,
   cycleFretWindow,
   cycleScale,
+  cycleStringSet,
   deriveView,
-  keyName,
+  parseChord,
   parseSettings,
+  scaleFor,
+  songLine,
+  type AppMode,
   type MicSource,
-  type RootSource,
   type Settings,
-  type View,
 } from './state'
 
 const SETTINGS_KEY = 'guitarscales.settings'
+const LEARN_SECONDS = 25
 
 // ------------------------------------------------------------------ bridge
 
@@ -52,73 +59,243 @@ function saveSettings() {
 
 let settings = await loadSettings()
 const detector = new ChordDetector()
+const tracker = new ProgressionTracker()
 let detState: DetectorState = detector.state
 let heldChord: Chord | null = null
-let view: View | null = null
+/** Song mode: when the listening phase ends (ms), or null when not learning. */
+let learnEndsAt: number | null = null
+let learnFailed = false
+/** Triads: walk position, and whether the walk is paused. */
+let walkStep = 0
+let walkPaused = false
+let walkTimer: ReturnType<typeof setInterval> | null = null
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const ui = {
+  tabs: $('tabs'),
   chord: $('chord'),
-  scale: $('scale'),
-  key: $('key'),
-  status: $('status'),
-  notes: $('notes'),
-  tones: $('tones'),
+  sub: $('sub'),
+  action: $<HTMLButtonElement>('action'),
+  start: $<HTMLButtonElement>('start'),
+  song: $('song'),
+  learn: $<HTMLButtonElement>('learn'),
+  learnInfo: $('learnInfo'),
   board: $<HTMLCanvasElement>('board'),
-  chroma: $('chroma'),
-  chromaLabels: $('chromaLabels'),
-  scaleMode: $<HTMLSelectElement>('scaleMode'),
-  rootSource: $<HTMLSelectElement>('rootSource'),
+  notes: $('notes'),
+  next: $('next'),
+  nextLabel: $('nextLabel'),
+  board2: $<HTMLCanvasElement>('board2'),
+  scalePicker: $('scalePicker'),
+  mainScales: $('mainScales'),
+  modeScales: $('modeScales'),
+  autoHint: $('autoHint'),
+  triadControls: $('triadControls'),
+  stringSets: $('stringSets'),
+  practiceChord: $<HTMLSelectElement>('practiceChord'),
+  walkSpeed: $<HTMLSelectElement>('walkSpeed'),
   fretWindow: $<HTMLSelectElement>('fretWindow'),
   mic: $<HTMLSelectElement>('mic'),
-  hold: $<HTMLButtonElement>('hold'),
-  start: $<HTMLButtonElement>('start'),
+  help: $('help'),
 }
 
-const bars: HTMLDivElement[] = []
-for (let i = 0; i < 12; i++) {
-  bars.push(ui.chroma.appendChild(document.createElement('div')))
-  ui.chromaLabels.appendChild(document.createElement('div')).textContent = NOTE_NAMES[i]
+// ---- build the pickers once
+
+const modeTabs = new Map<AppMode, HTMLButtonElement>()
+for (const [id, label] of [['scales', 'Scales'], ['song', 'Song'], ['triads', 'Triads']] as const) {
+  const b = document.createElement('button')
+  b.textContent = label
+  b.onclick = () => setMode(id)
+  ui.tabs.appendChild(b)
+  modeTabs.set(id, b)
 }
-for (const m of SCALE_MODES) ui.scaleMode.add(new Option(m.label, m.id))
+
+const scaleChips = new Map<ScaleMode, HTMLButtonElement>()
+for (const choice of SCALE_CHOICES) {
+  const b = document.createElement('button')
+  b.textContent = choice.label
+  b.onclick = () => update({ scaleMode: choice.id })
+  ;(choice.group === 'main' ? ui.mainScales : ui.modeScales).appendChild(b)
+  scaleChips.set(choice.id, b)
+}
+
+const setChips = new Map<StringSetId, HTMLButtonElement>()
+for (const set of STRING_SETS) {
+  const b = document.createElement('button')
+  b.textContent = set.label.replace('Strings ', '')
+  b.onclick = () => update({ stringSet: set.id })
+  ui.stringSets.appendChild(b)
+  setChips.set(set.id, b)
+}
+
+ui.practiceChord.add(new Option('Follow the music', 'follow'))
+for (const minor of [false, true]) {
+  for (let pc = 0; pc < 12; pc++) {
+    const name = noteNameIn(pc, pc) + (minor ? 'm' : '')
+    const value = NOTE_NAMES[pc] + (minor ? 'm' : '')
+    ui.practiceChord.add(new Option(name, value))
+  }
+}
+for (const s of WALK_SPEEDS) ui.walkSpeed.add(new Option(s ? `Every ${s} s` : 'Off (tap to step)', String(s)))
 if (!bridge) ui.mic.disabled = true
 
+const HELP: Record<AppMode, string> = {
+  scales: 'Glasses: scroll to change scale, tap to hold the chord, double-tap to exit.',
+  song: 'Glasses: tap to start learning, then tap to hold. Scroll changes scale. Double-tap to exit.',
+  triads: 'Glasses: scroll to change strings, tap to pause the walk (or step when it is off). Double-tap to exit.',
+}
+
 function syncControls() {
-  ui.scaleMode.value = settings.scaleMode
-  ui.rootSource.value = settings.rootSource
+  for (const [id, b] of modeTabs) b.setAttribute('aria-pressed', String(id === settings.mode))
+  for (const [id, b] of scaleChips) b.setAttribute('aria-pressed', String(id === settings.scaleMode))
+  for (const [id, b] of setChips) b.setAttribute('aria-pressed', String(id === settings.stringSet))
+  ui.autoHint.hidden = settings.scaleMode !== 'auto'
+  ui.scalePicker.hidden = settings.mode === 'triads'
+  ui.triadControls.hidden = settings.mode !== 'triads'
+  ui.song.hidden = settings.mode !== 'song'
+  ui.practiceChord.value = settings.practiceChord
+  ui.walkSpeed.value = String(settings.walkSeconds)
   ui.fretWindow.value = String(settings.fretWindow)
   ui.mic.value = settings.mic
-  ui.hold.setAttribute('aria-pressed', String(!!heldChord))
-  ui.hold.textContent = heldChord ? `Holding ${chordName(heldChord)} (tap to release)` : 'Hold chord'
-}
-
-function refresh(force = false) {
-  const chord = heldChord ?? detState.chord
-  const next = deriveView(detState, chord, settings, !!heldChord)
-  const changed = force || !view || next.id !== view.id
-  view = next
-
-  // Phone UI (cheap, every frame).
-  ui.chord.textContent = chord ? chordName(chord) : '-'
-  ui.scale.textContent = next.scale ? next.header.split('    ')[0].split('▶').pop()!.trim() : 'Listening...'
-  ui.key.textContent = `Key: ${detState.key ? keyName(detState.key) : '-'}`
-  ui.status.textContent = heldChord ? 'holding' : detState.silent ? 'quiet' : 'live'
-  const lines = next.footer.split('\n')
-  ui.notes.textContent = lines[0]
-  ui.tones.textContent = lines[1].replace(/ {4}/g, '  ·  ')
-  detState.chroma.forEach((v, i) => (bars[i].style.height = `${Math.round(v * 100)}%`))
-
-  if (changed) {
-    const ctx = ui.board.getContext('2d')!
-    drawFretboard(ctx, spec(next), PHONE_PALETTE)
-    if (next.scale) glasses?.showFretboard(spec(next))
+  ui.help.textContent = HELP[settings.mode]
+  if (settings.mode === 'triads') {
+    const walking = settings.walkSeconds > 0
+    ui.action.textContent = walking ? (walkPaused ? 'Play' : 'Pause') : 'Next shape'
+    ui.action.setAttribute('aria-pressed', String(walking && walkPaused))
+  } else {
+    ui.action.textContent = heldChord ? 'Holding' : 'Hold'
+    ui.action.setAttribute('aria-pressed', String(!!heldChord))
   }
-  glasses?.setHeader(next.header)
-  glasses?.setFooter(next.footer)
 }
 
-function spec(v: View) {
-  return { root: v.scale?.root ?? 0, scale: v.scaleNotes, chordTones: v.chordTones, startFret: settings.fretWindow }
+// ------------------------------------------------------------------ rendering
+
+interface Screen {
+  layout: Layout
+  texts: Partial<Record<'chord' | 'scale' | 'notes' | 'now' | 'next', string>>
+  boards: BoardSpec[]
+  /** Phone. */
+  chord: string
+  sub: string
+  notes: string
+  nextLabel?: string
+}
+
+const currentChord = () => heldChord ?? detState.chord
+
+function scaleBoard(chord: Chord | null): BoardSpec {
+  const scale = scaleFor(chord, settings.scaleMode)
+  return scale
+    ? { kind: 'scale', root: scale.root, scale: deriveView(detState, chord, settings, false).scaleNotes, startFret: settings.fretWindow }
+    : { kind: 'empty', startFret: settings.fretWindow }
+}
+
+function scalesScreen(): Screen {
+  const v = deriveView(detState, currentChord(), settings, !!heldChord)
+  return {
+    layout: 'single',
+    texts: { chord: v.chordText, scale: v.scaleText, notes: v.notesText },
+    boards: [scaleBoard(v.chord)],
+    chord: v.chord ? chordName(v.chord) : '...',
+    sub: v.scaleText,
+    notes: v.notesText,
+  }
+}
+
+function songScreen(): Screen {
+  const now = Date.now()
+  if (learnEndsAt !== null) {
+    const left = Math.max(0, Math.ceil((learnEndsAt - now) / 1000))
+    const heard = tracker.chords.length
+    const s = scalesScreen()
+    const status = `Learning the song... ${left}s   (${heard} chord change${heard === 1 ? '' : 's'})`
+    return { ...s, texts: { ...s.texts, notes: status }, notes: status }
+  }
+  if (!tracker.hasProgression) {
+    const msg = learnFailed ? "Couldn't hear a progression. Try again." : `Listens for ${LEARN_SECONDS} s, then shows now + next.`
+    return {
+      layout: 'single',
+      texts: { chord: '...', scale: 'Learn the song', notes: learnFailed ? 'Tap to try again' : 'Tap to start listening' },
+      boards: [{ kind: 'empty', startFret: settings.fretWindow }],
+      chord: '...',
+      sub: 'Learn the song',
+      notes: msg,
+    }
+  }
+  const cur = currentChord()
+  const next = tracker.predictNext(cur)
+  const loop = tracker.loop().map(chordName).join('  ')
+  return {
+    layout: 'dual',
+    texts: { now: songLine('NOW', cur, settings.scaleMode, !!heldChord), next: songLine('NEXT', next, settings.scaleMode) },
+    boards: [scaleBoard(cur), scaleBoard(next)],
+    chord: cur ? chordName(cur) : '...',
+    sub: scaleFor(cur, settings.scaleMode) ? scaleName(scaleFor(cur, settings.scaleMode)!) : 'Listening...',
+    notes: `Progression: ${loop}`,
+    nextLabel: next ? `Next: ${chordName(next)}  ·  ${scaleName(scaleFor(next, settings.scaleMode)!)}` : 'Next: ?',
+  }
+}
+
+function triadsScreen(): Screen {
+  const chord = settings.practiceChord === 'follow' ? currentChord() : parseChord(settings.practiceChord)
+  const set = STRING_SETS.find(s => s.id === settings.stringSet)!
+  if (!chord) {
+    return {
+      layout: 'single',
+      texts: { chord: '...', scale: set.label, notes: 'Play a chord, or pick one on your phone' },
+      boards: [{ kind: 'empty', startFret: settings.fretWindow }],
+      chord: '...',
+      sub: set.label,
+      notes: 'Play a chord, or pick a practice chord below.',
+    }
+  }
+  const shapes = findTriadShapes(chord, set.id, settings.fretWindow, settings.fretWindow + 12)
+  const active = walkIndex(walkStep, shapes.length)
+  const shape = shapes[active]
+  const notes = shape
+    ? `${INVERSION_NAMES[shape.inversion]}    ${shape.notes.map(n => `${noteNameIn(n.pc, chord.root)}(${n.label})`).join(' ')}`
+    : 'No shapes here, try another fret range'
+  const label = `${chordName(chord)}${settings.practiceChord === 'follow' && heldChord ? '  HOLD' : ''}`
+  return {
+    layout: 'single',
+    texts: { chord: label, scale: `Triads  ${set.label}`, notes },
+    boards: [{ kind: 'triads', shapes, active, strings: set.strings, startFret: settings.fretWindow }],
+    chord: chordName(chord),
+    sub: `Triads on ${set.label.toLowerCase()}`,
+    notes,
+  }
+}
+
+let lastBoardsKey = ''
+let lastLayout: Layout = 'single'
+
+function render(force = false) {
+  const screen = settings.mode === 'song' ? songScreen() : settings.mode === 'triads' ? triadsScreen() : scalesScreen()
+
+  // Phone.
+  ui.chord.textContent = screen.chord
+  ui.sub.textContent = screen.sub
+  ui.notes.textContent = screen.notes
+  ui.next.hidden = screen.layout !== 'dual'
+  if (screen.nextLabel) ui.nextLabel.textContent = screen.nextLabel
+  const learning = learnEndsAt !== null
+  ui.learn.textContent = learning ? 'Listening...' : tracker.hasProgression ? 'Learn again' : `Learn the song (${LEARN_SECONDS} s)`
+  ui.learn.disabled = learning
+  ui.learnInfo.textContent = learning ? 'Keep the music playing.' : tracker.hasProgression ? `Heard: ${tracker.loop().map(chordName).join('  ')}` : ''
+
+  // Glasses: layout first, then pictures and text.
+  if (screen.layout !== lastLayout) {
+    lastLayout = screen.layout
+    lastBoardsKey = ''
+    void glasses?.setLayout(screen.layout)
+  }
+  const key = JSON.stringify(screen.boards)
+  if (force || key !== lastBoardsKey) {
+    lastBoardsKey = key
+    drawBoard(ui.board.getContext('2d')!, screen.boards[0], PHONE_PALETTE, BOARD_H)
+    if (screen.boards[1]) drawBoard(ui.board2.getContext('2d')!, screen.boards[1], PHONE_PALETTE, BOARD_H)
+    glasses?.showBoards(screen.boards)
+  }
+  for (const [slot, text] of Object.entries(screen.texts)) glasses?.setText(slot as never, text)
 }
 
 // ------------------------------------------------------------------ actions
@@ -127,28 +304,91 @@ function update(patch: Partial<Settings>) {
   const micChanged = patch.mic !== undefined && patch.mic !== settings.mic
   settings = { ...settings, ...patch }
   saveSettings()
+  restartWalk()
   syncControls()
-  refresh(true)
+  render(true)
   if (micChanged) void restartMic()
+}
+
+function setMode(mode: AppMode) {
+  if (mode === settings.mode) return
+  heldChord = null
+  if (mode !== 'song') learnEndsAt = null
+  update({ mode })
+}
+
+function startLearning() {
+  tracker.reset()
+  heldChord = null
+  learnFailed = false
+  learnEndsAt = Date.now() + LEARN_SECONDS * 1000
+  syncControls()
+  render(true)
 }
 
 function toggleHold() {
   heldChord = heldChord ? null : detState.chord
   syncControls()
-  refresh(true)
+  render(true)
 }
 
-ui.scaleMode.onchange = () => update({ scaleMode: ui.scaleMode.value as ScaleMode })
-ui.rootSource.onchange = () => update({ rootSource: ui.rootSource.value as RootSource })
+/** The main tap, from the phone button or the glasses. */
+function primaryAction() {
+  if (settings.mode === 'triads') {
+    if (settings.walkSeconds > 0) walkPaused = !walkPaused
+    else walkStep++
+    syncControls()
+    render(true)
+  } else if (settings.mode === 'song' && !tracker.hasProgression && learnEndsAt === null) {
+    startLearning()
+  } else {
+    toggleHold()
+  }
+}
+
+/** Scroll on the glasses / menu next & previous. */
+function step(dir: 1 | -1) {
+  if (settings.mode === 'triads') update({ stringSet: cycleStringSet(settings.stringSet, dir) })
+  else update({ scaleMode: cycleScale(settings.scaleMode, dir) })
+}
+
+function restartWalk() {
+  if (walkTimer) clearInterval(walkTimer)
+  walkTimer = null
+  if (settings.mode !== 'triads' || settings.walkSeconds <= 0) return
+  walkTimer = setInterval(() => {
+    if (walkPaused) return
+    walkStep++
+    render()
+  }, settings.walkSeconds * 1000)
+}
+
+ui.action.onclick = primaryAction
+ui.learn.onclick = startLearning
+ui.practiceChord.onchange = () => update({ practiceChord: ui.practiceChord.value })
+ui.walkSpeed.onchange = () => update({ walkSeconds: Number(ui.walkSpeed.value) })
 ui.fretWindow.onchange = () => update({ fretWindow: Number(ui.fretWindow.value) as FretWindow })
 ui.mic.onchange = () => update({ mic: ui.mic.value as MicSource })
-ui.hold.onclick = toggleHold
 
 // ------------------------------------------------------------------ audio
 
+let lastSecond = -1
+
 function onFrame(s: DetectorState) {
   detState = s
-  refresh()
+  const now = Date.now()
+  if (settings.mode === 'song') {
+    tracker.observe(s.chord, now)
+    if (learnEndsAt !== null && now >= learnEndsAt) {
+      learnEndsAt = null
+      learnFailed = !tracker.hasProgression
+      syncControls()
+    }
+  }
+  // The countdown changes once a second even if nothing else does.
+  const sec = Math.floor(now / 1000)
+  render(sec !== lastSecond && learnEndsAt !== null)
+  lastSecond = sec
 }
 
 let stopBrowserMic: (() => void) | null = null
@@ -158,15 +398,17 @@ async function startMic() {
   if (bridge) {
     const source = settings.mic === 'glasses' ? AudioInputSource.Glasses : AudioInputSource.Phone
     micOn = await bridge.audioControl(true, source)
-    ui.status.textContent = micOn ? 'live' : 'mic failed'
-    if (!micOn) glasses?.setFooter('Could not open the microphone.\nCheck the app permissions.')
+    if (!micOn) {
+      ui.sub.textContent = 'Microphone is off. Check the app permissions.'
+      glasses?.setText('scale', 'Mic not available')
+    }
   } else {
     try {
       stopBrowserMic = await startBrowserMic(samples => onFrame(detector.push(samples)))
       micOn = true
       ui.start.hidden = true
     } catch (err) {
-      ui.status.textContent = `mic blocked: ${err instanceof Error ? err.message : String(err)}`
+      ui.sub.textContent = `Microphone blocked: ${err instanceof Error ? err.message : String(err)}`
       ui.start.hidden = false
     }
   }
@@ -188,12 +430,13 @@ async function restartMic() {
 // ------------------------------------------------------------------ boot
 
 syncControls()
-refresh(true)
+restartWalk()
+render(true)
 
 if (bridge && glasses) {
-  const ok = await glasses.create()
-  if (!ok) ui.status.textContent = 'glasses page failed'
-  refresh(true)
+  await glasses.create()
+  lastLayout = 'single'
+  render(true) // draws the neck right away so the glasses aren't blank while listening
 
   bridge.onEvenHubEvent(event => {
     const pcm = event.audioEvent?.audioPcm
@@ -208,19 +451,18 @@ if (bridge && glasses) {
         void bridge.shutDownPageContainer(1)
         break
       case 'tap':
-        toggleHold()
-        break
-      case 'longPress':
-        update({ rootSource: settings.rootSource === 'chord' ? 'key' : 'chord' })
+        primaryAction()
         break
       case 'scroll':
-        update({ scaleMode: cycleScale(settings.scaleMode, input.dir) })
+        step(input.dir)
         break
       case 'menu':
-        if (input.id === MENU.nextScale) update({ scaleMode: cycleScale(settings.scaleMode, 1) })
-        else if (input.id === MENU.prevScale) update({ scaleMode: cycleScale(settings.scaleMode, -1) })
-        else if (input.id === MENU.hold) toggleHold()
-        else if (input.id === MENU.rootSource) update({ rootSource: settings.rootSource === 'chord' ? 'key' : 'chord' })
+        if (input.id === MENU.nextScale) step(1)
+        else if (input.id === MENU.prevScale) step(-1)
+        else if (input.id === MENU.hold) primaryAction()
+        else if (input.id === MENU.modeScales) setMode('scales')
+        else if (input.id === MENU.modeSong) { setMode('song'); if (!tracker.hasProgression) startLearning() }
+        else if (input.id === MENU.modeTriads) setMode('triads')
         else if (input.id === MENU.frets) update({ fretWindow: cycleFretWindow(settings.fretWindow) })
         else if (input.id === MENU.mic) update({ mic: settings.mic === 'phone' ? 'glasses' : 'phone' })
         break
@@ -236,8 +478,7 @@ if (bridge && glasses) {
 
   await startMic()
 } else {
-  // Plain browser: AudioContext needs a user gesture on most browsers.
-  ui.status.textContent = 'browser mode'
+  // Plain browser: audio needs a tap first on most browsers.
   ui.start.hidden = false
   ui.start.onclick = () => void startMic()
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, cycleScale, deriveView, parseSettings } from '../src/state'
+import { DEFAULT_SETTINGS, SCALE_CHOICES, cycleScale, deriveView, parseChord, parseSettings, songLine } from '../src/state'
 import type { DetectorState } from '../src/music/detector'
 
 const det = (over: Partial<DetectorState> = {}): DetectorState => ({
@@ -7,27 +7,59 @@ const det = (over: Partial<DetectorState> = {}): DetectorState => ({
 })
 
 describe('deriveView', () => {
-  it('follows the chord by default', () => {
+  it('shows chord, scale and notes', () => {
     const v = deriveView(det(), { root: 9, quality: 'min' }, { ...DEFAULT_SETTINGS, scaleMode: 'pentatonic' }, false)
-    expect(v.header).toContain('Am  ▶  A Minor Pentatonic')
-    expect(v.footer).toContain('Scale: A C D E G')
+    expect(v.chordText).toBe('Am')
+    expect(v.scaleText).toBe('A Minor Pentatonic')
+    expect(v.notesText).toBe('A   C   D   E   G')
   })
 
-  it('uses the song key when asked', () => {
-    const v = deriveView(det({ key: { root: 7, minor: false } }), { root: 2, quality: 'maj' }, { ...DEFAULT_SETTINGS, rootSource: 'key' }, false)
-    expect(v.scale).toEqual({ root: 7, id: 'ionian' })
-    expect(v.chordTones).toEqual([2, 6, 9])
+  it('marks a held chord', () => {
+    expect(deriveView(det(), { root: 7, quality: '7' }, DEFAULT_SETTINGS, true).chordText).toBe('G7  HOLD')
   })
 
-  it('shows a waiting state with no chord', () => {
-    expect(deriveView(det({ silent: true }), null, DEFAULT_SETTINGS, false).header).toContain('Listening')
+  it('auto picks a fitting scale', () => {
+    expect(deriveView(det(), { root: 7, quality: '7' }, DEFAULT_SETTINGS, false).scaleText).toBe('G Mixolydian')
+  })
+
+  it('waits politely with no chord', () => {
+    const v = deriveView(det({ silent: true }), null, DEFAULT_SETTINGS, false)
+    expect(v.chordText).toBe('...')
+    expect(v.scaleText).toBe('Play some music')
+    expect(v.notesText).toBe('')
   })
 })
 
 describe('settings', () => {
-  it('parses junk safely and cycles scales', () => {
+  it('parses junk and old v1 settings safely', () => {
     expect(parseSettings('{"scaleMode":"nope","fretWindow":7}')).toEqual(DEFAULT_SETTINGS)
+    // v1 had rootSource and majPent; both drop back to defaults.
+    expect(parseSettings('{"scaleMode":"majPent","rootSource":"key","fretWindow":5,"mic":"glasses"}'))
+      .toEqual({ ...DEFAULT_SETTINGS, fretWindow: 5, mic: 'glasses' })
+    expect(parseSettings('{"mode":"triads","stringSet":"432","walkSeconds":4,"practiceChord":"F#m"}'))
+      .toEqual({ ...DEFAULT_SETTINGS, mode: 'triads', stringSet: '432', walkSeconds: 4, practiceChord: 'F#m' })
+    expect(parseSettings('{"practiceChord":"<script>"}').practiceChord).toBe('follow')
+  })
+
+  it('scrolls through every scale and wraps', () => {
     expect(cycleScale('auto', -1)).toBe('locrian')
     expect(cycleScale('locrian', 1)).toBe('auto')
+    let m = SCALE_CHOICES[0].id
+    for (let i = 0; i < SCALE_CHOICES.length; i++) m = cycleScale(m, 1)
+    expect(m).toBe('auto')
+  })
+})
+
+describe('song + triad helpers', () => {
+  it('parses practice chord names', () => {
+    expect(parseChord('Am')).toEqual({ root: 9, quality: 'min' })
+    expect(parseChord('F#')).toEqual({ root: 6, quality: 'maj' })
+    expect(parseChord('Bbm')).toEqual({ root: 10, quality: 'min' })
+    expect(parseChord('H')).toBeNull()
+  })
+
+  it('writes the now/next lines', () => {
+    expect(songLine('NOW', { root: 9, quality: 'min' }, 'pentatonic')).toBe('NOW   Am    A Minor Pentatonic')
+    expect(songLine('NEXT', null, 'auto')).toBe('NEXT   ?')
   })
 })
