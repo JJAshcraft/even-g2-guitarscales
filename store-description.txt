@@ -1,0 +1,29 @@
+Play along with any song and see the right scale on your glasses.
+
+Guitar Scales listens to the music around you, works out the chord being played, and draws a guitar fretboard showing a scale that fits it. Put on a track, pick up your guitar, and the notes to solo with appear right in front of you.
+
+SIX MODES
+- Scales: listens for 6 seconds, finds the key, and shows its scale. It stays put through chord changes and only moves if the song changes key. Lock any key with one tap
+- Song: listens for 25 seconds, learns the progression, then shows two necks, the chord now and the chord coming next
+- Triads: walks root position, 1st and 2nd inversion shapes up and down the neck on any string set
+- Voice leading: four drills showing how each note moves to the next chord: nearest shape, stay in one spot, guide tones and top note melody. Any key
+- Circle: any scale round the circle of 5ths or 4ths from any note, on a timer. Shows this key and the next, stacked, with key signatures. The drone moves with each key
+- Notes: a spot on the neck lights up, you play it, and the mic checks it. Great for memorizing the fretboard
+
+DRONE
+Play a tanpura or a bowed string drone, with reverb, through your headphones. It follows the key, or you pick the note.
+
+SCALES
+Auto (picks the scale that fits each chord), Major, Minor, Pentatonic, Blues, Dorian, Phrygian, Lydian, Mixolydian and Locrian.
+
+CONTROLS
+- Scroll: change scale (Triads: strings, Voice leading: drill, Circle: move, Notes: skip)
+- Tap: lock the key (Song: hold the chord, Triads: pause the walk, Voice leading: next chord, Circle: pause, Notes: reveal)
+- Double tap: exit
+- Glasses menu: listen for the key again, modes, fret range and drone
+
+PRIVATE AND OFFLINE
+Everything runs on your phone. No account, no internet and no AI service. Audio never leaves your device.
+
+TIPS
+Works best with clear music like a band, a strummed guitar or a piano. Use headphones for the drone so the mic doesn't hear it.
