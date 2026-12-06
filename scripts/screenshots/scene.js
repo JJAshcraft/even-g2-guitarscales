@@ -55,8 +55,28 @@
       for (let k = 0; k < 1; k++) { document.getElementById('action').click(); await sleep(1500) }
       await ready('triads')
     },
+    async voice() {
+      tab(3); await sleep(600)
+      const pick = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('change')) }
+      pick('walkSpeed', '0')
+      pick('vlProgression', 'pop')
+      chip('stringSets', '3 2 1')
+      chip('vlDrills', 'Nearest shape'); await sleep(300)
+      document.getElementById('action').click() // Am > F
+      await ready('voice-nearest')
+      chip('vlDrills', 'Stay in one spot'); await ready('voice-spot')
+      pick('vlProgression', 'iiVI'); chip('stringSets', '4 3 2'); chip('vlDrills', 'Guide tones'); await sleep(300)
+      document.getElementById('action').click() // G7 > Cmaj7
+      await ready('voice-guide')
+      pick('vlProgression', 'pop'); chip('stringSets', '3 2 1'); chip('vlDrills', 'Top note melody'); await sleep(800)
+      await ready('voice-melody')
+      const name = /top note: ([A-G]#?)/.exec(document.getElementById('notes').textContent)[1]
+      const pcOf = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 }
+      await play([60 + pcOf[name]], 1.2, 0.2)
+      await sleep(400); log('READY voice-melody-yes'); await sleep(3000)
+    },
     async notes() {
-      tab(3); await sleep(800)
+      tab(4); await sleep(800)
       for (let round = 0; round < 5; round++) {
         const m = /String (\d), fret (\d+)/.exec(document.getElementById('notes').textContent)
         if (!m) { log('no target'); break }

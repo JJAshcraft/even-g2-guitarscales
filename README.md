@@ -11,23 +11,32 @@ An Even Hub app for the Even Realities G2 glasses. It listens to the music playi
 | **Scales** | Hears the chord and shows a scale that fits it. The root is the big dot with its letter and the other scale notes are plain dots. |
 | **Song** | Listens for 25 seconds, learns the chord progression, then shows **two necks**: the scale for the chord now and for the chord coming next. |
 | **Triads** | Walks the three triad shapes (root position, 1st and 2nd inversion) up and down one string set. It follows the music or a practice chord you pick. The shape to play is bright and labelled R / 3 / 5, and the rest of the path is faint. |
+| **Voice leading** | Four drills on one neck: the chord to play now is filled in, the next chord's notes are rings, and arrows show which fingers move and how far. **Nearest shape** picks the closest voicing for each chord. **Stay in one spot** keeps the whole progression inside a dotted 5-fret box. **Guide tones** shows only the 3rd and 7th on two strings. **Top note melody** has you play the top voice of each chord, and the mic checks it. It uses a preset progression (pop, ii-V-I, blues...) or the song you taught it, and follows the music when it hears the chords. |
 | **Notes** | Note memorization. A spot on the neck is marked and you play that note on your guitar. The mic checks it and keeps score. You can drill one string at a time and stick to natural notes at first. |
 
 | Song | Triads | Notes |
 |---|---|---|
 | ![](docs/glasses-song.png) | ![](docs/glasses-triads.png) | ![](docs/glasses-notes.png) |
 
+## Drone
+
+The phone can play a drone into your headphones while you practise, with reverb on it. There are two sounds, both synthesized, so no sample files are needed:
+- **Tanpura:** four modelled plucked strings cycling 5th, root, root, low root.
+- **Bowed strings:** a detuned ensemble with vibrato and slow bow swells.
+
+The drone follows the key (or the progression or practice chord), or you can pick a note. You can also add the 5th and set the volume. Turn it on from the phone the first time, because phones only start audio from a tap. After that, the glasses menu can toggle it. Use headphones: if the drone plays from the phone speaker, the mic hears it too.
+
 Scales: Auto (fits the chord), Major, Minor, Pentatonic, Blues, Dorian, Phrygian, Lydian, Mixolydian and Locrian.
 
 ## Glasses controls
 
-| Gesture | Scales / Song | Triads | Notes |
-|---|---|---|---|
-| Scroll | Change scale | Change string set | Skip |
-| Tap | Hold the chord (Song: start learning first) | Pause the walk (or step, if walking is off) | Reveal the answer |
-| Double tap | Exit | Exit | Exit |
+| Gesture | Scales / Song | Triads | Voice leading | Notes |
+|---|---|---|---|---|
+| Scroll | Change scale | Change string set | Change drill | Skip |
+| Tap | Hold the chord (Song: start learning first) | Pause the walk (or step, if walking is off) | Next chord (Melody: skip) | Reveal the answer |
+| Double tap | Exit | Exit | Exit | Exit |
 
-The glasses menu switches modes, moves up the neck (frets 0-12, 5-17, 12-24) and switches between the phone mic and the glasses mic. The phone screen has the same controls as big buttons.
+The glasses menu switches modes, moves up the neck (frets 0-12, 5-17, 12-24), switches between the phone mic and the glasses mic, and turns the drone on or off. The phone screen has the same controls as big buttons.
 
 ## Run it
 
@@ -50,7 +59,7 @@ npm run publish:create                              # first time: creates the ap
 npx evenhub upload guitarscales.ehpk -m "changes"   # later versions (bump version in app.json first)
 ```
 
-Store screenshots live in `store-screenshots/`: six 576x288 RGBA PNGs exported from the real Even Hub simulator, which is what the submission guidelines ask for. To regenerate them on Linux, run `scripts/screenshots/capture.sh`.
+Store screenshots live in `store-screenshots/`: nine 576x288 RGBA PNGs exported from the real Even Hub simulator, which is what the submission guidelines ask for. To regenerate them on Linux, run `scripts/screenshots/capture.sh`.
 
 `icon.png` is the store icon: 24x24, a guitar pick with a note dot, drawn in the 2x2-block `#F4F4F4` format Even Hub requires.
 
@@ -80,6 +89,8 @@ mic PCM (16 kHz s16le, 100 ms chunks)
 | `src/music/theory.ts` | Notes, chords, scales, chord → scale mapping |
 | `src/music/progression.ts` | Learns the progression, predicts the next chord |
 | `src/music/triads.ts` | Triad shapes on a string set, the up-and-down walk |
+| `src/music/voiceLeading.ts` | Voicings, the four drill plans, voice moves, preset progressions |
+| `src/audio/drone.ts` | Tanpura and bowed-strings drone with a hall reverb (Web Audio) |
 | `src/music/noteTrainer.ts` | Random targets, single-note recognition |
 | `src/glasses/fretboard.ts` | Neck drawing (scale, triads, quiz) + PNG tiles |
 | `src/glasses/display.ts` | One- and two-neck glasses pages, ordered Bluetooth queue, input parsing |

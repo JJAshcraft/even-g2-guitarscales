@@ -63,3 +63,15 @@ describe('song + triad helpers', () => {
     expect(songLine('NEXT', null, 'auto')).toBe('NEXT   ?')
   })
 })
+
+describe('voice leading + drone settings', () => {
+  it('parses and defaults safely', () => {
+    expect(parseSettings('{"mode":"voice","vlDrill":"guide","vlProgression":"iiVI","anchorFret":7}'))
+      .toEqual({ ...DEFAULT_SETTINGS, mode: 'voice', vlDrill: 'guide', vlProgression: 'iiVI', anchorFret: 7 })
+    expect(parseSettings('{"vlDrill":"x","vlProgression":"nope","anchorFret":6}'))
+      .toEqual(DEFAULT_SETTINGS)
+    expect(parseSettings('{"droneOn":true,"droneNote":4,"droneVolume":0.3,"droneVoice":"strings","droneFifth":false}'))
+      .toEqual({ ...DEFAULT_SETTINGS, droneOn: true, droneNote: 4, droneVolume: 0.3, droneVoice: 'strings', droneFifth: false })
+    expect(parseSettings('{"droneNote":13,"droneVolume":5}')).toEqual(DEFAULT_SETTINGS)
+  })
+})

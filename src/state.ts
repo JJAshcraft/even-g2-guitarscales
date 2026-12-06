@@ -7,6 +7,8 @@
 import type { DetectorState } from './music/detector'
 import { FRET_WINDOWS, type FretWindow } from './glasses/fretboard'
 import { STRING_SETS, type StringSetId } from './music/triads'
+import { PROGRESSIONS, SONG_PROGRESSION, VL_DRILLS, type VlDrill } from './music/voiceLeading'
+import type { DroneVoice } from './audio/drone'
 import {
   chordName,
   noteNameIn,
@@ -19,7 +21,8 @@ import {
 } from './music/theory'
 
 export type MicSource = 'phone' | 'glasses'
-export type AppMode = 'scales' | 'song' | 'triads' | 'notes'
+export type AppMode = 'scales' | 'song' | 'triads' | 'voice' | 'notes'
+export const APP_MODES: AppMode[] = ['scales', 'song', 'triads', 'voice', 'notes']
 
 export interface Settings {
   mode: AppMode
@@ -36,7 +39,23 @@ export interface Settings {
   noteString: 'all' | number
   /** Note trainer: only natural notes (no sharps/flats). */
   naturalsOnly: boolean
+  /** Voice leading drill. */
+  vlDrill: VlDrill
+  /** Voice leading: a PROGRESSIONS id, or 'song' for the learned song. */
+  vlProgression: string
+  /** Voice leading: start near / stay around this fret. */
+  anchorFret: number
+  /** Drone through the phone's audio (headphones). */
+  droneOn: boolean
+  /** 'auto' follows the key (or practice chord), else a pitch class 0-11. */
+  droneNote: 'auto' | number
+  droneFifth: boolean
+  /** 0..1 */
+  droneVolume: number
+  droneVoice: DroneVoice
 }
+
+export const ANCHOR_FRETS = [3, 5, 7, 9, 12] as const
 
 export const WALK_SPEEDS = [0, 2, 3, 4, 6] as const
 
@@ -61,6 +80,14 @@ export const DEFAULT_SETTINGS: Settings = {
   practiceChord: 'follow',
   noteString: 'all',
   naturalsOnly: true,
+  vlDrill: 'nearest',
+  vlProgression: 'pop',
+  anchorFret: 5,
+  droneOn: false,
+  droneNote: 'auto',
+  droneFifth: true,
+  droneVolume: 0.6,
+  droneVoice: 'tanpura',
   scaleMode: 'auto',
   fretWindow: 0,
   // The glasses mic is tuned for speech; the phone mic usually hears music better.
@@ -72,7 +99,15 @@ export function parseSettings(raw: string | null | undefined): Settings {
   try {
     const p = JSON.parse(raw) as Partial<Settings>
     return {
-      mode: p.mode === 'song' || p.mode === 'triads' || p.mode === 'notes' ? p.mode : 'scales',
+      mode: APP_MODES.includes(p.mode as AppMode) ? p.mode! : 'scales',
+      vlDrill: VL_DRILLS.some(d => d.id === p.vlDrill) ? p.vlDrill! : DEFAULT_SETTINGS.vlDrill,
+      vlProgression: p.vlProgression === SONG_PROGRESSION || PROGRESSIONS.some(x => x.id === p.vlProgression) ? p.vlProgression! : DEFAULT_SETTINGS.vlProgression,
+      anchorFret: (ANCHOR_FRETS as readonly number[]).includes(p.anchorFret as number) ? p.anchorFret! : DEFAULT_SETTINGS.anchorFret,
+      droneOn: p.droneOn === true,
+      droneNote: typeof p.droneNote === 'number' && Number.isInteger(p.droneNote) && p.droneNote >= 0 && p.droneNote <= 11 ? p.droneNote : 'auto',
+      droneFifth: typeof p.droneFifth === 'boolean' ? p.droneFifth : DEFAULT_SETTINGS.droneFifth,
+      droneVolume: typeof p.droneVolume === 'number' && p.droneVolume >= 0 && p.droneVolume <= 1 ? p.droneVolume : DEFAULT_SETTINGS.droneVolume,
+      droneVoice: p.droneVoice === 'strings' ? 'strings' : 'tanpura',
       noteString: typeof p.noteString === 'number' && p.noteString >= 0 && p.noteString <= 5 ? p.noteString : 'all',
       naturalsOnly: typeof p.naturalsOnly === 'boolean' ? p.naturalsOnly : DEFAULT_SETTINGS.naturalsOnly,
       stringSet: STRING_SETS.some(x => x.id === p.stringSet) ? p.stringSet! : DEFAULT_SETTINGS.stringSet,
@@ -90,6 +125,11 @@ export function parseSettings(raw: string | null | undefined): Settings {
 export function cycleScale(mode: ScaleMode, dir: 1 | -1): ScaleMode {
   const i = Math.max(0, SCALE_CHOICES.findIndex(m => m.id === mode))
   return SCALE_CHOICES[(i + dir + SCALE_CHOICES.length) % SCALE_CHOICES.length].id
+}
+
+export function cycleDrill(id: VlDrill, dir: 1 | -1): VlDrill {
+  const i = Math.max(0, VL_DRILLS.findIndex(d => d.id === id))
+  return VL_DRILLS[(i + dir + VL_DRILLS.length) % VL_DRILLS.length].id
 }
 
 export function cycleStringSet(id: StringSetId, dir: 1 | -1): StringSetId {

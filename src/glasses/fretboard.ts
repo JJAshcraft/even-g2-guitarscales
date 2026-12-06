@@ -11,6 +11,7 @@
 
 import { STANDARD_TUNING, noteNameIn } from '../music/theory'
 import type { TriadShape } from '../music/triads'
+import type { Voice } from '../music/voiceLeading'
 
 export const FRET_WINDOWS = [0, 5, 12] as const
 export type FretWindow = (typeof FRET_WINDOWS)[number]
@@ -32,10 +33,12 @@ export interface Palette {
   line: string
   label: string
   bg: string
+  /** Outline of the fret zone to stay in. */
+  zone: string
 }
 
-export const GLASSES_PALETTE: Palette = { root: '#ffffff', note: '#c8c8c8', faint: '#6a6a6a', line: '#5a5a5a', label: '#9a9a9a', bg: '#000000' }
-export const PHONE_PALETTE: Palette = { root: '#8dff99', note: '#46c454', faint: '#2f6b37', line: '#2a5a30', label: '#6fae77', bg: '#000000' }
+export const GLASSES_PALETTE: Palette = { root: '#ffffff', note: '#c8c8c8', faint: '#6a6a6a', line: '#5a5a5a', label: '#9a9a9a', bg: '#000000', zone: '#9a9a9a' }
+export const PHONE_PALETTE: Palette = { root: '#8dff99', note: '#46c454', faint: '#2f6b37', line: '#2a5a30', label: '#6fae77', bg: '#000000', zone: '#6fae77' }
 
 /** What to draw on one neck. */
 export type BoardSpec =
@@ -44,6 +47,13 @@ export type BoardSpec =
   | { kind: 'empty'; startFret: FretWindow }
   /** Note trainer: one spot to find. `answer` is shown once it's played or revealed. */
   | { kind: 'quiz'; string: number; fret: number; answer: string | null; startFret: FretWindow }
+  /**
+   * Voice leading: the voicing to play now (filled, labelled) and the next
+   * chord's voicing (rings), with an arrow along each string that moves.
+   * `zone` shades a fret range to stay in; `focus` brightens one string only
+   * (the top-note melody drill).
+   */
+  | { kind: 'voicing'; now: Voice[]; next: Voice[] | null; strings: readonly number[]; startFret: FretWindow; zone: [number, number] | null; focus: number | null }
 
 interface Neck {
   x(fret: number): number
@@ -52,10 +62,11 @@ interface Neck {
   rootR: number
   noteR: number
   font: number
+  colW: number
 }
 
 /** Strings, frets and fret numbers. Returns helpers to place notes. */
-function drawNeck(ctx: CanvasRenderingContext2D, startFret: number, pal: Palette, h: number, brightStrings?: readonly number[]): Neck {
+function drawNeck(ctx: CanvasRenderingContext2D, startFret: number, pal: Palette, h: number, brightStrings?: readonly number[], zone?: [number, number] | null): Neck {
   const k = h / BOARD_H
   const s = Math.max(k, 0.85)
   const top = Math.round(13 * k)
@@ -70,6 +81,19 @@ function drawNeck(ctx: CanvasRenderingContext2D, startFret: number, pal: Palette
 
   ctx.fillStyle = pal.bg
   ctx.fillRect(0, 0, BOARD_W, h)
+
+  if (zone) {
+    const lo = Math.max(zone[0], startFret) - startFret
+    const hi = Math.min(zone[1], startFret + COLS - 1) - startFret
+    if (hi >= lo) {
+      // An outline, not a fill: on the glasses greys can show up as full green.
+      ctx.strokeStyle = pal.zone
+      ctx.lineWidth = 2
+      ctx.setLineDash([6, 4])
+      ctx.strokeRect(LEFT + colW * lo + 1, top - 8, colW * (hi - lo + 1) - 2, gap * 5 + 16)
+      ctx.setLineDash([])
+    }
+  }
 
   for (let c = openCol ? 0 : -1; c < COLS; c++) {
     const x = Math.round(LEFT + colW * (c + 1))
@@ -99,6 +123,7 @@ function drawNeck(ctx: CanvasRenderingContext2D, startFret: number, pal: Palette
     rootR: 10 * s,
     noteR: 6.5 * s,
     font,
+    colW,
   }
 }
 
@@ -107,6 +132,8 @@ export function drawBoard(ctx: CanvasRenderingContext2D, spec: BoardSpec, pal: P
     drawNeck(ctx, spec.startFret, pal, h)
   } else if (spec.kind === 'quiz') {
     drawQuiz(ctx, spec, pal, h)
+  } else if (spec.kind === 'voicing') {
+    drawVoicing(ctx, spec, pal, h)
   } else if (spec.kind === 'scale') {
     drawScale(ctx, spec, pal, h)
   } else {
@@ -158,6 +185,66 @@ function drawTriads(ctx: CanvasRenderingContext2D, spec: Extract<BoardSpec, { ki
   for (const n of pts) {
     const isRoot = n.label === 'R'
     labelledDot(ctx, neck, neck.x(n.fret), neck.y(n.string), neck.rootR, n.label, isRoot ? pal.root : pal.note, pal.bg)
+  }
+}
+
+function drawVoicing(ctx: CanvasRenderingContext2D, spec: Extract<BoardSpec, { kind: 'voicing' }>, pal: Palette, h: number) {
+  const neck = drawNeck(ctx, spec.startFret, pal, h, spec.focus === null ? spec.strings : [spec.focus], spec.zone)
+  const r = neck.rootR
+  const bright = (v: Voice) => spec.focus === null || v.string === spec.focus
+
+  // Next chord: rings, and an arrow along the string from now to next.
+  for (const n of spec.next ?? []) {
+    if (!neck.inView(n.fret)) continue
+    const from = spec.now.find(v => v.string === n.string)
+    if (from && from.fret === n.fret) continue // stays: marked on the filled dot below
+    const y = neck.y(n.string)
+    const x = neck.x(n.fret)
+    ctx.strokeStyle = bright(n) ? pal.note : pal.faint
+    ctx.lineWidth = 2.5
+    ctx.beginPath()
+    ctx.arc(x, y, r - 1.5, 0, Math.PI * 2)
+    ctx.stroke()
+    if (from && neck.inView(from.fret)) {
+      const x0 = neck.x(from.fret)
+      const dir = Math.sign(x - x0)
+      const a = x0 + dir * (r + 2)
+      const b = x - dir * (r + 3)
+      if ((b - a) * dir > 4) {
+        ctx.beginPath()
+        ctx.moveTo(a, y)
+        ctx.lineTo(b, y)
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.moveTo(b, y)
+        ctx.lineTo(b - dir * 6, y - 5)
+        ctx.lineTo(b - dir * 6, y + 5)
+        ctx.closePath()
+        ctx.fillStyle = ctx.strokeStyle
+        ctx.fill()
+      }
+    }
+  }
+
+  // Now: filled and labelled; a note that stays for the next chord gets an outer ring.
+  for (const n of spec.now) {
+    if (!neck.inView(n.fret)) continue
+    const x = neck.x(n.fret)
+    const y = neck.y(n.string)
+    if (!bright(n)) {
+      ctx.fillStyle = pal.faint
+      dot(ctx, x, y, neck.noteR)
+      continue
+    }
+    const stays = spec.next?.some(v => v.string === n.string && v.fret === n.fret)
+    if (stays) {
+      ctx.strokeStyle = pal.root
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.arc(x, y, r + 4, 0, Math.PI * 2)
+      ctx.stroke()
+    }
+    labelledDot(ctx, neck, x, y, spec.focus === null ? r : r * 1.2, n.label, n.label === 'R' || spec.focus !== null ? pal.root : pal.note, pal.bg)
   }
 }
 

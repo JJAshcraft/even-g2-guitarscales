@@ -22,8 +22,8 @@
       button[aria-pressed="true"] { background: var(--accent); color: var(--on); font-weight: 700; }
 
       /* Mode tabs */
-      #tabs { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--card); border-radius: 12px; padding: 4px; gap: 4px; }
-      #tabs button { border-radius: 9px; padding: 10px 0; font-size: 15px; background: transparent; }
+      #tabs { display: grid; grid-template-columns: repeat(5, 1fr); background: var(--card); border-radius: 12px; padding: 4px; gap: 4px; }
+      #tabs button { border-radius: 9px; padding: 10px 0; font-size: 14px; background: transparent; }
       #tabs button[aria-pressed="true"] { background: var(--accent); }
 
       /* Now playing */
@@ -53,6 +53,7 @@
       select { font: inherit; color: var(--text); background: var(--chip); border: 0; border-radius: 10px; padding: 10px; width: 100%; }
 
       label.check { display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--text); margin-top: 14px; }
+      input[type=range] { width: 100%; accent-color: var(--accent); }
       label.check input { width: 20px; height: 20px; accent-color: var(--accent); }
       details { background: var(--card); border-radius: 12px; padding: 12px 14px; }
       summary { cursor: pointer; color: var(--muted); font-size: 15px; }
@@ -96,12 +97,22 @@
         <div class="chips" id="modeScales"></div>
       </section>
 
+      <section id="voiceControls" hidden>
+        <h2>Voice leading drill</h2>
+        <div class="chips" id="vlDrills"></div>
+        <p class="hint" id="vlHint"></p>
+        <div class="row2">
+          <label>Progression<select id="vlProgression"></select></label>
+          <label><span id="anchorLabel">Start near fret</span><select id="anchorFret"></select></label>
+        </div>
+      </section>
+
       <section id="triadControls" hidden>
         <h2>Strings</h2>
         <div class="chips" id="stringSets"></div>
         <div class="row2">
-          <label>Chord<select id="practiceChord"></select></label>
-          <label>Walk up and down<select id="walkSpeed"></select></label>
+          <label id="practiceChordLabel">Chord<select id="practiceChord"></select></label>
+          <label><span id="walkLabel">Walk up and down</span><select id="walkSpeed"></select></label>
         </div>
       </section>
 
@@ -109,6 +120,23 @@
         <h2>String to practise</h2>
         <div class="chips" id="noteStrings"></div>
         <label class="check"><input type="checkbox" id="naturalsOnly" /> Natural notes only (no sharps or flats)</label>
+      </section>
+
+      <section id="droneControls">
+        <h2>Drone</h2>
+        <label class="check"><input type="checkbox" id="droneOn" /> Play a drone in my headphones</label>
+        <div class="row2">
+          <label>Sound
+            <select id="droneVoice">
+              <option value="tanpura">Tanpura (plucked)</option>
+              <option value="strings">Bowed strings</option>
+            </select>
+          </label>
+          <label>Note<select id="droneNote"></select></label>
+        </div>
+        <label class="check"><input type="checkbox" id="droneFifth" /> Add the 5th</label>
+        <label style="margin-top:12px">Volume<input type="range" id="droneVolume" min="0" max="100" step="1" /></label>
+        <p class="hint" id="droneHint">Use headphones: if the drone plays from the phone speaker, the mic hears it too and chord detection gets confused.</p>
       </section>
 
       <details>

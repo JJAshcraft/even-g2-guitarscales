@@ -3,12 +3,24 @@ import { ChordDetector, type DetectorState } from './music/detector'
 import { ProgressionTracker } from './music/progression'
 import { NoteListener, dominantPitchClass, pickTarget, type NoteTarget } from './music/noteTrainer'
 import { INVERSION_NAMES, STRING_SETS, findTriadShapes, walkIndex, type StringSetId } from './music/triads'
-import { NOTE_NAMES, chordName, noteNameIn, scaleName, type Chord, type ScaleMode } from './music/theory'
+import { NOTE_NAMES, chordName, isMinorish, noteNameIn, scaleName, type Chord, type ScaleMode } from './music/theory'
+import {
+  PROGRESSIONS,
+  SONG_PROGRESSION,
+  VL_DRILLS,
+  describeMoves,
+  planVoicings,
+  progressionLabel,
+  topVoice,
+} from './music/voiceLeading'
+import { Drone, type DroneVoice } from './audio/drone'
 import { BOARD_H, PHONE_PALETTE, drawBoard, type BoardSpec, type FretWindow } from './glasses/fretboard'
 import { GlassesDisplay, MENU, parseInput, type Layout } from './glasses/display'
 import { startBrowserMic } from './audio/browserMic'
 import {
+  ANCHOR_FRETS,
   SCALE_CHOICES,
+  cycleDrill,
   WALK_SPEEDS,
   cycleFretWindow,
   cycleScale,
@@ -81,6 +93,20 @@ let quizTimer: ReturnType<typeof setTimeout> | null = null
 const score = { right: 0, total: 0, streak: 0 }
 const noteListener = new NoteListener(3)
 const wrongListener = new NoteListener(6)
+/** Voice leading: position in the progression, chord following, melody drill. */
+let vlIndex = 0
+let vlFollowName: string | null = null
+let vlFollowedAt = 0
+let vlTargetPc: number | null = null
+let vlFlash: string | null = null
+let vlHeardWrong: string | null = null
+let vlArmedAt = 0
+const vlScore = { right: 0, total: 0, streak: 0 }
+/** Drone. Auto pitch only changes after the new note has held for a while. */
+const drone = new Drone()
+let droneAutoPc: number | null = null
+let droneCandidate: number | null = null
+let droneCandidateSince = 0
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const ui = {
@@ -111,12 +137,26 @@ const ui = {
   fretWindow: $<HTMLSelectElement>('fretWindow'),
   mic: $<HTMLSelectElement>('mic'),
   help: $('help'),
+  voiceControls: $('voiceControls'),
+  vlDrills: $('vlDrills'),
+  vlHint: $('vlHint'),
+  vlProgression: $<HTMLSelectElement>('vlProgression'),
+  anchorFret: $<HTMLSelectElement>('anchorFret'),
+  anchorLabel: $('anchorLabel'),
+  practiceChordLabel: $('practiceChordLabel'),
+  walkLabel: $('walkLabel'),
+  droneOn: $<HTMLInputElement>('droneOn'),
+  droneVoice: $<HTMLSelectElement>('droneVoice'),
+  droneNote: $<HTMLSelectElement>('droneNote'),
+  droneFifth: $<HTMLInputElement>('droneFifth'),
+  droneVolume: $<HTMLInputElement>('droneVolume'),
+  droneHint: $('droneHint'),
 }
 
 // ---- build the pickers once
 
 const modeTabs = new Map<AppMode, HTMLButtonElement>()
-for (const [id, label] of [['scales', 'Scales'], ['song', 'Song'], ['triads', 'Triads'], ['notes', 'Notes']] as const) {
+for (const [id, label] of [['scales', 'Scales'], ['song', 'Song'], ['triads', 'Triads'], ['voice', 'Voice'], ['notes', 'Notes']] as const) {
   const b = document.createElement('button')
   b.textContent = label
   b.onclick = () => setMode(id)
@@ -159,6 +199,27 @@ for (const minor of [false, true]) {
     ui.practiceChord.add(new Option(name, value))
   }
 }
+const drillChips = new Map<string, HTMLButtonElement>()
+for (const d of VL_DRILLS) {
+  const b = document.createElement('button')
+  b.textContent = d.label
+  b.onclick = () => update({ vlDrill: d.id })
+  ui.vlDrills.appendChild(b)
+  drillChips.set(d.id, b)
+}
+ui.vlProgression.add(new Option('From the song (learn it first)', SONG_PROGRESSION))
+for (const p of PROGRESSIONS) ui.vlProgression.add(new Option(p.label, p.id))
+for (const f of ANCHOR_FRETS) ui.anchorFret.add(new Option(String(f), String(f)))
+ui.droneNote.add(new Option('Auto (the key)', 'auto'))
+for (let pc = 0; pc < 12; pc++) ui.droneNote.add(new Option(noteNameIn(pc, pc), String(pc)))
+
+const VL_HINTS: Record<string, string> = {
+  nearest: 'Filled dots: play now. Rings: where each finger goes for the next chord. A ring around a dot means that note stays.',
+  spot: 'Play every chord without leaving the dotted box. The app picks the inversion that keeps you there.',
+  guide: 'Just the 3rd and 7th of each chord, on two strings. Watch them step by a fret or stay put.',
+  melody: 'Play the top note of each chord, in order. The mic checks it and moves on.',
+}
+
 for (const s of WALK_SPEEDS) ui.walkSpeed.add(new Option(s ? `Every ${s} s` : 'Off (tap to step)', String(s)))
 if (!bridge) ui.mic.disabled = true
 
@@ -167,6 +228,7 @@ const HELP: Record<AppMode, string> = {
   song: 'Glasses: tap to start learning, then tap to hold. Scroll changes scale. Double-tap to exit.',
   triads: 'Glasses: scroll to change strings, tap to pause the walk (or step when it is off). Double-tap to exit.',
   notes: 'Play the marked note on your guitar. Tap to reveal it, scroll to skip. Double-tap to exit.',
+  voice: 'Glasses: tap for the next chord, scroll to change the drill. It also follows the music. Double-tap to exit.',
 }
 
 function syncControls() {
@@ -174,12 +236,26 @@ function syncControls() {
   for (const [id, b] of scaleChips) b.setAttribute('aria-pressed', String(id === settings.scaleMode))
   for (const [id, b] of setChips) b.setAttribute('aria-pressed', String(id === settings.stringSet))
   ui.autoHint.hidden = settings.scaleMode !== 'auto'
-  ui.scalePicker.hidden = settings.mode === 'triads' || settings.mode === 'notes'
-  ui.triadControls.hidden = settings.mode !== 'triads'
+  const voice = settings.mode === 'voice'
+  ui.scalePicker.hidden = settings.mode === 'triads' || settings.mode === 'notes' || voice
+  ui.triadControls.hidden = settings.mode !== 'triads' && !voice
+  ui.practiceChordLabel.hidden = voice
+  ui.walkLabel.textContent = voice ? 'Next chord (when no music)' : 'Walk up and down'
+  ui.voiceControls.hidden = !voice
+  for (const [id, b] of drillChips) b.setAttribute('aria-pressed', String(id === settings.vlDrill))
+  ui.vlHint.textContent = VL_HINTS[settings.vlDrill]
+  ui.vlProgression.value = settings.vlProgression
+  ui.anchorFret.value = String(settings.anchorFret)
+  ui.anchorLabel.textContent = settings.vlDrill === 'spot' ? 'Stay around fret' : 'Start near fret'
+  ui.droneOn.checked = settings.droneOn
+  ui.droneVoice.value = settings.droneVoice
+  ui.droneNote.value = String(settings.droneNote)
+  ui.droneFifth.checked = settings.droneFifth
+  ui.droneVolume.value = String(Math.round(settings.droneVolume * 100))
   ui.notesControls.hidden = settings.mode !== 'notes'
   for (const [v, b] of noteStringChips) b.setAttribute('aria-pressed', String(v === settings.noteString))
   ui.naturalsOnly.checked = settings.naturalsOnly
-  ui.song.hidden = settings.mode !== 'song'
+  ui.song.hidden = !(settings.mode === 'song' || (voice && settings.vlProgression === SONG_PROGRESSION))
   ui.practiceChord.value = settings.practiceChord
   ui.walkSpeed.value = String(settings.walkSeconds)
   ui.fretWindow.value = String(settings.fretWindow)
@@ -187,6 +263,9 @@ function syncControls() {
   ui.help.textContent = HELP[settings.mode]
   if (settings.mode === 'notes') {
     ui.action.textContent = quizPhase === 'ask' ? 'Reveal' : 'Next'
+    ui.action.setAttribute('aria-pressed', 'false')
+  } else if (voice) {
+    ui.action.textContent = settings.vlDrill === 'melody' ? 'Skip' : 'Next chord'
     ui.action.setAttribute('aria-pressed', 'false')
   } else if (settings.mode === 'triads') {
     const walking = settings.walkSeconds > 0
@@ -314,6 +393,140 @@ function notesScreen(): Screen {
   }
 }
 
+function vlChords(): Chord[] {
+  if (settings.vlProgression === SONG_PROGRESSION) return tracker.hasProgression ? tracker.loop() : []
+  return PROGRESSIONS.find(p => p.id === settings.vlProgression)?.chords ?? []
+}
+
+const vlAnchor = () => Math.min(Math.max(settings.anchorFret, settings.fretWindow + 2), settings.fretWindow + 10)
+
+function voiceScreen(): Screen {
+  const chords = vlChords()
+  const drill = VL_DRILLS.find(d => d.id === settings.vlDrill)!
+  vlTargetPc = null
+  if (!chords.length) {
+    const learning = learnEndsAt !== null
+    const left = learning ? Math.max(0, Math.ceil((learnEndsAt! - Date.now()) / 1000)) : 0
+    const msg = learning ? `Learning the song... ${left}s` : 'Tap to learn the song, or pick a progression'
+    return {
+      layout: 'single',
+      texts: { chord: '...', scale: drill.title, notes: msg },
+      boards: [{ kind: 'empty', startFret: settings.fretWindow }],
+      chord: '...',
+      sub: drill.title,
+      notes: learning ? msg : 'Learn the song first, or pick a progression below.',
+    }
+  }
+  const set = STRING_SETS.find(s => s.id === settings.stringSet)!
+  const n = chords.length
+  const i = ((vlIndex % n) + n) % n
+  const j = (i + 1) % n
+  const anchor = vlAnchor()
+  const plan = planVoicings(chords, {
+    drill: drill.id, strings: set.strings, minFret: settings.fretWindow, maxFret: settings.fretWindow + 12, anchor,
+  })
+  const cur = chords[i]
+  const nx = chords[j]
+  const now = plan[i]
+  const next = plan[j]
+  const title = drill.id === 'spot' ? `Stay around fret ${anchor}` : drill.title
+  const strings = drill.id === 'guide' ? set.strings.slice(0, 2) : set.strings
+  let notes: string
+  let focus: number | null = null
+  let nextShown = next
+  if (!now) {
+    notes = 'No voicing in these frets. Try other strings or frets.'
+  } else if (drill.id === 'melody') {
+    const top = topVoice(now)
+    focus = top.string
+    vlTargetPc = top.pc
+    nextShown = next ? [topVoice(next)] : null
+    const tally = `${vlScore.right}/${vlScore.total}${vlScore.streak >= 3 ? `  streak ${vlScore.streak}` : ''}`
+    notes = vlFlash ?? (vlHeardWrong ? `Heard ${vlHeardWrong}, try again` : `Play the top note: ${noteNameIn(top.pc, cur.root)}     ${tally}`)
+  } else {
+    notes = next ? describeMoves(now, next, cur.root, nx.root) : ''
+  }
+  return {
+    layout: 'single',
+    texts: { chord: `${chordName(cur)} > ${chordName(nx)}`, scale: title, notes },
+    boards: [{
+      kind: 'voicing', now: now ?? [], next: nextShown, strings, startFret: settings.fretWindow,
+      zone: drill.id === 'spot' ? [anchor - 2, anchor + 2] : null, focus,
+    }],
+    chord: chordName(cur),
+    sub: `${title}  ·  next ${chordName(nx)}`,
+    notes: `${notes}    ·    ${progressionLabel(chords)}`,
+  }
+}
+
+/** Follow the progression when the music plays one of its chords. */
+function followProgression(chord: Chord | null) {
+  if (!chord) return
+  const name = chordName(chord)
+  if (name === vlFollowName) { vlFollowedAt = Date.now(); return }
+  const chords = vlChords()
+  const n = chords.length
+  if (!n) return
+  const same = (c: Chord) => c.root === chord.root && isMinorish(c.quality) === isMinorish(chord.quality)
+  for (let k = 0; k < n; k++) {
+    if (same(chords[(((vlIndex + k) % n) + n) % n])) {
+      vlIndex += k
+      vlFollowName = name
+      vlFollowedAt = Date.now()
+      return
+    }
+  }
+}
+
+function listenForTopNote(s: DetectorState) {
+  if (vlTargetPc === null || Date.now() < vlArmedAt) return
+  const pc = s.silent || s.quiet ? null : dominantPitchClass(s.chroma)
+  if (noteListener.push(pc) === vlTargetPc) {
+    vlScore.right++; vlScore.total++; vlScore.streak++
+    vlFlash = `Yes! ${noteNameIn(vlTargetPc, 0)}`
+    lastAnswerPc = vlTargetPc
+    vlIndex++
+    vlHeardWrong = null
+    vlArmedAt = Date.now() + 600
+    noteListener.reset()
+    wrongListener.reset()
+    setTimeout(() => { vlFlash = null; render() }, 1200)
+    render()
+    return
+  }
+  const wrong = wrongListener.push(pc)
+  if (wrong !== null && wrong !== vlTargetPc && wrong !== lastAnswerPc) {
+    const name = noteNameIn(wrong, 0)
+    if (name !== vlHeardWrong) { vlHeardWrong = name; render() }
+  }
+}
+
+// ------------------------------------------------------------------ drone
+
+function droneTarget(): number | null {
+  if (!settings.droneOn) return null
+  if (settings.droneNote !== 'auto') return settings.droneNote
+  if (settings.mode === 'voice' && settings.vlProgression !== SONG_PROGRESSION) {
+    return PROGRESSIONS.find(p => p.id === settings.vlProgression)?.key ?? null
+  }
+  if (settings.mode === 'triads' && settings.practiceChord !== 'follow') return parseChord(settings.practiceChord)?.root ?? null
+  if (settings.mode === 'notes') return droneAutoPc ?? 9
+  return detState.key?.root ?? currentChord()?.root ?? null
+}
+
+function syncDrone() {
+  let pc = droneTarget()
+  // Following the music: don't jump on every wobble of the key estimate.
+  if (settings.droneOn && settings.droneNote === 'auto' && pc !== null && pc !== droneAutoPc) {
+    const now = Date.now()
+    if (pc !== droneCandidate) { droneCandidate = pc; droneCandidateSince = now }
+    if (droneAutoPc !== null && now - droneCandidateSince < 3000) pc = droneAutoPc
+  }
+  if (settings.droneNote === 'auto' && pc !== null) droneAutoPc = pc
+  if (pc === null && settings.droneOn) pc = droneAutoPc
+  drone.set({ pc, fifth: settings.droneFifth, volume: settings.droneVolume, voice: settings.droneVoice })
+}
+
 let lastBoardsKey = ''
 let lastLayout: Layout = 'single'
 
@@ -322,6 +535,7 @@ function render(force = false) {
     settings.mode === 'song' ? songScreen()
     : settings.mode === 'triads' ? triadsScreen()
     : settings.mode === 'notes' ? notesScreen()
+    : settings.mode === 'voice' ? voiceScreen()
     : scalesScreen()
 
   // Phone.
@@ -349,6 +563,7 @@ function render(force = false) {
     glasses?.showBoards(screen.boards)
   }
   for (const [slot, text] of Object.entries(screen.texts)) glasses?.setText(slot as never, text)
+  syncDrone()
 }
 
 // ------------------------------------------------------------------ actions
@@ -403,6 +618,8 @@ function listenForNote(s: DetectorState) {
 
 function update(patch: Partial<Settings>) {
   const micChanged = patch.mic !== undefined && patch.mic !== settings.mic
+  if ('vlProgression' in patch && patch.vlProgression !== settings.vlProgression) { vlIndex = 0; vlFollowName = null }
+  if ('vlDrill' in patch) { vlHeardWrong = null; vlFlash = null; noteListener.reset(); wrongListener.reset() }
   const newQuiz = ['noteString', 'naturalsOnly', 'fretWindow'].some(k => k in patch) || (patch.mode === 'notes' && settings.mode !== 'notes')
   settings = { ...settings, ...patch }
   if (newQuiz && settings.mode === 'notes') nextTarget(false)
@@ -416,7 +633,7 @@ function update(patch: Partial<Settings>) {
 function setMode(mode: AppMode) {
   if (mode === settings.mode) return
   heldChord = null
-  if (mode !== 'song') learnEndsAt = null
+  if (mode !== 'song' && mode !== 'voice') learnEndsAt = null
   update({ mode })
 }
 
@@ -440,6 +657,16 @@ function primaryAction() {
   if (settings.mode === 'notes') {
     if (quizPhase === 'ask') finishQuestion(false)
     else nextTarget()
+  } else if (settings.mode === 'voice') {
+    if (settings.vlDrill === 'melody' && vlTargetPc !== null) { vlScore.total++; vlScore.streak = 0 }
+    if (settings.vlProgression === SONG_PROGRESSION && !tracker.hasProgression) {
+      if (learnEndsAt === null) startLearning()
+      return
+    }
+    vlIndex++
+    vlHeardWrong = null
+    vlArmedAt = Date.now() + 500
+    render(true)
   } else if (settings.mode === 'triads') {
     if (settings.walkSeconds > 0) walkPaused = !walkPaused
     else walkStep++
@@ -456,12 +683,22 @@ function primaryAction() {
 function step(dir: 1 | -1) {
   if (settings.mode === 'notes') nextTarget()
   else if (settings.mode === 'triads') update({ stringSet: cycleStringSet(settings.stringSet, dir) })
+  else if (settings.mode === 'voice') update({ vlDrill: cycleDrill(settings.vlDrill, dir) })
   else update({ scaleMode: cycleScale(settings.scaleMode, dir) })
 }
 
 function restartWalk() {
   if (walkTimer) clearInterval(walkTimer)
   walkTimer = null
+  if (settings.mode === 'voice' && settings.vlDrill !== 'melody' && settings.walkSeconds > 0) {
+    // Step through the progression on a timer, unless the music is driving it.
+    walkTimer = setInterval(() => {
+      if (Date.now() - vlFollowedAt < 4000) return
+      vlIndex++
+      render()
+    }, settings.walkSeconds * 1000)
+    return
+  }
   if (settings.mode !== 'triads' || settings.walkSeconds <= 0) return
   walkTimer = setInterval(() => {
     if (walkPaused) return
@@ -477,6 +714,27 @@ ui.naturalsOnly.onchange = () => update({ naturalsOnly: ui.naturalsOnly.checked 
 ui.walkSpeed.onchange = () => update({ walkSeconds: Number(ui.walkSpeed.value) })
 ui.fretWindow.onchange = () => update({ fretWindow: Number(ui.fretWindow.value) as FretWindow })
 ui.mic.onchange = () => update({ mic: ui.mic.value as MicSource })
+ui.vlProgression.onchange = () => update({ vlProgression: ui.vlProgression.value })
+ui.anchorFret.onchange = () => update({ anchorFret: Number(ui.anchorFret.value) })
+ui.droneOn.onchange = async () => {
+  const on = ui.droneOn.checked
+  // Audio may only start from a tap (iOS), so unlock it right here.
+  if (on && !(await drone.unlock())) ui.droneHint.textContent = "Couldn't start audio on this phone."
+  update({ droneOn: on })
+}
+ui.droneVoice.onchange = () => update({ droneVoice: ui.droneVoice.value as DroneVoice })
+ui.droneNote.onchange = () => update({ droneNote: ui.droneNote.value === 'auto' ? 'auto' : Number(ui.droneNote.value) })
+ui.droneFifth.onchange = () => update({ droneFifth: ui.droneFifth.checked })
+let volumeSave: ReturnType<typeof setTimeout> | null = null
+ui.droneVolume.oninput = () => {
+  // Light path: no redraw, save a moment after the slider stops.
+  settings = { ...settings, droneVolume: Number(ui.droneVolume.value) / 100 }
+  syncDrone()
+  if (volumeSave) clearTimeout(volumeSave)
+  volumeSave = setTimeout(saveSettings, 400)
+}
+// If the drone was left on, the first tap anywhere starts the audio.
+document.addEventListener('pointerdown', () => { if (settings.droneOn && !drone.running) void drone.unlock().then(syncDrone) }, { capture: true })
 
 // ------------------------------------------------------------------ audio
 
@@ -486,8 +744,13 @@ function onFrame(s: DetectorState) {
   detState = s
   const now = Date.now()
   if (settings.mode === 'notes') listenForNote(s)
-  if (settings.mode === 'song') {
-    tracker.observe(s.chord, now)
+  if (settings.mode === 'voice') {
+    if (settings.vlDrill === 'melody') listenForTopNote(s)
+    else followProgression(s.chord)
+  }
+  const learningMode = settings.mode === 'song' || (settings.mode === 'voice' && settings.vlProgression === SONG_PROGRESSION)
+  if (learningMode) {
+    if (settings.mode === 'song' || learnEndsAt !== null) tracker.observe(s.chord, now)
     if (learnEndsAt !== null && now >= learnEndsAt) {
       learnEndsAt = null
       learnFailed = !tracker.hasProgression
@@ -573,15 +836,20 @@ if (bridge && glasses) {
         else if (input.id === MENU.modeSong) { setMode('song'); if (!tracker.hasProgression) startLearning() }
         else if (input.id === MENU.modeTriads) setMode('triads')
         else if (input.id === MENU.modeNotes) setMode('notes')
+        else if (input.id === MENU.modeVoice) setMode('voice')
+        else if (input.id === MENU.drone) { void drone.unlock(); update({ droneOn: !settings.droneOn }) }
         else if (input.id === MENU.frets) update({ fretWindow: cycleFretWindow(settings.fretWindow) })
         else if (input.id === MENU.mic) update({ mic: settings.mic === 'phone' ? 'glasses' : 'phone' })
         break
       case 'foreground':
         if (input.active && !micOn) void startMic()
         else if (!input.active && micOn) void stopMic()
+        if (input.active) syncDrone()
+        else drone.stop()
         break
       case 'exit':
         void stopMic()
+        drone.stop()
         break
     }
   })
