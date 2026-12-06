@@ -35,7 +35,7 @@ export type Layout = 'single' | 'dual'
 export type TextSlot = 'chord' | 'scale' | 'notes' | 'now' | 'next'
 
 interface Box { x: number; y: number; w: number; h: number }
-interface TextDef { slot: TextSlot; id: number; box: Box; color?: number }
+interface TextDef { slot: TextSlot; id: number; box: Box; color?: number; pad?: number }
 interface BoardDef { y: number; h: number; ids: [number, number] }
 
 const EVENTS_ID = 1
@@ -50,8 +50,9 @@ const LAYOUTS: Record<Layout, { texts: TextDef[]; boards: BoardDef[] }> = {
   },
   dual: {
     texts: [
-      { slot: 'now', id: 2, box: { x: 0, y: 0, w: 576, h: 34 } },
-      { slot: 'next', id: 3, box: { x: 0, y: 144, w: 576, h: 34 }, color: 3 },
+      // 34 px is one line of text; the default padding would overflow it and show a scrollbar.
+      { slot: 'now', id: 2, box: { x: 0, y: 0, w: 576, h: 34 }, pad: 1 },
+      { slot: 'next', id: 3, box: { x: 0, y: 144, w: 576, h: 34 }, color: 3, pad: 1 },
     ],
     boards: [
       { y: 34, h: SMALL_BOARD_H, ids: [5, 6] },
@@ -128,17 +129,17 @@ export function parseInput(event: EvenHubEvent): GlassesInput | null {
 function pageContainers(layout: Layout) {
   const def = LAYOUTS[layout]
   let z = 1
-  const text = (id: number, name: string, box: Box, content: string, capture = 0, color?: number) =>
+  const text = (id: number, name: string, box: Box, content: string, capture = 0, color?: number, pad = 4) =>
     new TextContainerProperty({
       xPosition: box.x, yPosition: box.y, width: box.w, height: box.h,
-      borderWidth: 0, borderColor: 0, paddingLength: 4,
+      borderWidth: 0, borderColor: 0, paddingLength: pad,
       containerID: id, containerName: name, zOrderIndex: z++,
       content, isEventCapture: capture,
       ...(color === undefined ? {} : { textColor: color }),
     })
   const textObject = [
     text(EVENTS_ID, 'events', { x: 0, y: 0, w: 576, h: 288 }, ' ', 1),
-    ...def.texts.map(t => text(t.id, t.slot, t.box, ' ', 0, t.color)),
+    ...def.texts.map(t => text(t.id, t.slot, t.box, ' ', 0, t.color, t.pad)),
   ]
   const imageObject = def.boards.flatMap((b, bi) =>
     b.ids.map((id, half) => new ImageContainerProperty({

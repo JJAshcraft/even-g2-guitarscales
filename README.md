@@ -50,6 +50,8 @@ npm run publish:create                              # first time: creates the ap
 npx evenhub upload guitarscales.ehpk -m "changes"   # later versions (bump version in app.json first)
 ```
 
+Store screenshots live in `store-screenshots/`: six 576x288 RGBA PNGs exported from the real Even Hub simulator, which is what the submission guidelines ask for. To regenerate them on Linux, run `scripts/screenshots/capture.sh`.
+
 `icon.png` is the store icon: 24x24, a guitar pick with a note dot, drawn in the 2x2-block `#F4F4F4` format Even Hub requires.
 
 ## Tests
