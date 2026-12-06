@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS, SCALE_CHOICES, cycleScale, deriveView, parseChord, pa
 import type { DetectorState } from '../src/music/detector'
 
 const det = (over: Partial<DetectorState> = {}): DetectorState => ({
-  chord: null, confidence: 0, key: null, chroma: new Float32Array(12), silent: false, ...over,
+  chord: null, confidence: 0, key: null, chroma: new Float32Array(12), silent: false, quiet: false, ...over,
 })
 
 describe('deriveView', () => {

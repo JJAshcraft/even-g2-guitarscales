@@ -42,6 +42,8 @@ export type BoardSpec =
   | { kind: 'scale'; root: number; scale: number[]; startFret: FretWindow }
   | { kind: 'triads'; shapes: TriadShape[]; active: number; strings: readonly number[]; startFret: FretWindow }
   | { kind: 'empty'; startFret: FretWindow }
+  /** Note trainer: one spot to find. `answer` is shown once it's played or revealed. */
+  | { kind: 'quiz'; string: number; fret: number; answer: string | null; startFret: FretWindow }
 
 interface Neck {
   x(fret: number): number
@@ -103,6 +105,8 @@ function drawNeck(ctx: CanvasRenderingContext2D, startFret: number, pal: Palette
 export function drawBoard(ctx: CanvasRenderingContext2D, spec: BoardSpec, pal: Palette = GLASSES_PALETTE, h = BOARD_H): void {
   if (spec.kind === 'empty') {
     drawNeck(ctx, spec.startFret, pal, h)
+  } else if (spec.kind === 'quiz') {
+    drawQuiz(ctx, spec, pal, h)
   } else if (spec.kind === 'scale') {
     drawScale(ctx, spec, pal, h)
   } else {
@@ -154,6 +158,31 @@ function drawTriads(ctx: CanvasRenderingContext2D, spec: Extract<BoardSpec, { ki
   for (const n of pts) {
     const isRoot = n.label === 'R'
     labelledDot(ctx, neck, neck.x(n.fret), neck.y(n.string), neck.rootR, n.label, isRoot ? pal.root : pal.note, pal.bg)
+  }
+}
+
+function drawQuiz(ctx: CanvasRenderingContext2D, spec: Extract<BoardSpec, { kind: 'quiz' }>, pal: Palette, h: number) {
+  const neck = drawNeck(ctx, spec.startFret, pal, h, [spec.string])
+  if (!neck.inView(spec.fret)) return
+  const x = neck.x(spec.fret)
+  const y = neck.y(spec.string)
+  const r = neck.rootR * 1.25
+  if (spec.answer) {
+    labelledDot(ctx, neck, x, y, r, spec.answer, pal.root, pal.bg)
+  } else {
+    // A bright ring with a question mark: "what's this note?"
+    ctx.fillStyle = pal.bg
+    dot(ctx, x, y, r)
+    ctx.strokeStyle = pal.root
+    ctx.lineWidth = 3
+    ctx.beginPath()
+    ctx.arc(x, y, r - 1.5, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.fillStyle = pal.root
+    ctx.font = `bold ${neck.font}px sans-serif`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('?', x, y + 1)
   }
 }
 

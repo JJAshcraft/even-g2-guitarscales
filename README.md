@@ -1,28 +1,33 @@
 # Guitar Scales for Even G2
 
-An Even Hub app for the Even Realities G2 glasses. It listens to the music playing, works out the current chord, and shows a guitar fretboard with a scale to play over it.
+An Even Hub app for the Even Realities G2 glasses. It listens to the music playing and shows you what to play on a guitar fretboard right in front of your eyes. It also has workouts for triads and for learning the notes on the neck.
 
-![What the glasses show](docs/glasses-preview.png)
+![Scales mode on the glasses](docs/glasses-preview.png)
 
-*What the glasses show: G7 held, Pentatonic picked → G Major Pentatonic. Bright = root, grey = chord tones, ring = other scale notes. On the glasses white shows as bright green.*
+## Modes
 
-## Features
+| Mode | What it does |
+|---|---|
+| **Scales** | Hears the chord and shows a scale that fits it. The root is the big dot with its letter and the other scale notes are plain dots. |
+| **Song** | Listens for 25 seconds, learns the chord progression, then shows **two necks**: the scale for the chord now and for the chord coming next. |
+| **Triads** | Walks the three triad shapes (root position, 1st and 2nd inversion) up and down one string set. It follows the music or a practice chord you pick. The shape to play is bright and labelled R / 3 / 5, and the rest of the path is faint. |
+| **Notes** | Note memorization. A spot on the neck is marked and you play that note on your guitar. The mic checks it and keeps score. You can drill one string at a time and stick to natural notes at first. |
 
-- **Chord detection** for major, minor, 7, maj7, m7, dim and sus4 chords, running on the phone (no network and no API keys).
-- **Key detection** over the last ~20 seconds, so the scale can follow the song's key instead of each chord.
-- **Scales**: Auto (fits the chord: major / minor / Mixolydian for 7ths / Locrian for dim), Pentatonic (auto major/minor), Major, Minor, Major Pentatonic, Minor Pentatonic, Blues, Dorian, Phrygian, Lydian, Mixolydian, Locrian.
-- **Fretboard** for frets 0-12, 5-17 or 12-24 in standard tuning. The high E string is on top, like tab.
-- **Phone companion screen** with a live preview, settings and a note-energy meter.
+| Song | Triads | Notes |
+|---|---|---|
+| ![](docs/glasses-song.png) | ![](docs/glasses-triads.png) | ![](docs/glasses-notes.png) |
+
+Scales: Auto (fits the chord), Major, Minor, Pentatonic, Blues, Dorian, Phrygian, Lydian, Mixolydian and Locrian.
 
 ## Glasses controls
 
-| Gesture | Action |
-|---|---|
-| Scroll up / down | Previous / next scale |
-| Tap | Hold the current chord (tap again to release) |
-| Long press | Switch where the root comes from: current chord ↔ song key |
-| Double tap | Exit |
-| Glasses menu | Next/previous scale, hold, root source, fret window, mic source |
+| Gesture | Scales / Song | Triads | Notes |
+|---|---|---|---|
+| Scroll | Change scale | Change string set | Skip |
+| Tap | Hold the chord (Song: start learning first) | Pause the walk (or step, if walking is off) | Reveal the answer |
+| Double tap | Exit | Exit | Exit |
+
+The glasses menu switches modes, moves up the neck (frets 0-12, 5-17, 12-24) and switches between the phone mic and the glasses mic. The phone screen has the same controls as big buttons.
 
 ## Run it
 
@@ -53,7 +58,7 @@ npx evenhub upload guitarscales.ehpk -m "changes"   # later versions (bump versi
 npm test
 ```
 
-Chord detection is tested against synthesized chords (harmonics, bass voicing, noise) for all 24 major/minor triads plus the 7th, dim and sus4 shapes, chord changes, silence and key estimation.
+Tests cover chord detection on synthesized audio (all 24 major/minor triads, 7th, dim and sus4 chords, chord changes, silence and key estimation), single-note recognition from low E to high E, progression learning and next-chord prediction, triad shapes, and the settings and view logic.
 
 ## How it works
 
@@ -71,10 +76,13 @@ mic PCM (16 kHz s16le, 100 ms chunks)
 |---|---|
 | `src/music/detector.ts` | FFT chroma, chord templates, stability filter, key estimate |
 | `src/music/theory.ts` | Notes, chords, scales, chord → scale mapping |
-| `src/glasses/fretboard.ts` | Fretboard drawing + PNG tiles |
-| `src/glasses/display.ts` | Glasses page layout, serialized image pushes, throttled text, input parsing |
+| `src/music/progression.ts` | Learns the progression, predicts the next chord |
+| `src/music/triads.ts` | Triad shapes on a string set, the up-and-down walk |
+| `src/music/noteTrainer.ts` | Random targets, single-note recognition |
+| `src/glasses/fretboard.ts` | Neck drawing (scale, triads, quiz) + PNG tiles |
+| `src/glasses/display.ts` | One- and two-neck glasses pages, ordered Bluetooth queue, input parsing |
 | `src/state.ts` | Settings and the "what to show" logic |
-| `src/main.ts` | Wiring: bridge, mic, phone UI |
+| `src/main.ts` | Wiring: modes, bridge, mic, phone UI |
 
 ## Notes and limits
 

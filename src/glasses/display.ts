@@ -70,6 +70,7 @@ export const MENU = {
   modeTriads: 6,
   frets: 7,
   mic: 8,
+  modeNotes: 9,
 } as const
 
 function menu() {
@@ -82,6 +83,7 @@ function menu() {
       item(MENU.modeScales, 'Mode: Scales'),
       item(MENU.modeSong, 'Mode: Learn the song'),
       item(MENU.modeTriads, 'Mode: Triad workout'),
+      item(MENU.modeNotes, 'Mode: Note trainer'),
       item(MENU.frets, 'Move up the neck'),
       item(MENU.mic, 'Switch microphone'),
     ],

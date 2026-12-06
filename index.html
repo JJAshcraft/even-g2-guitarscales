@@ -22,7 +22,7 @@
       button[aria-pressed="true"] { background: var(--accent); color: var(--on); font-weight: 700; }
 
       /* Mode tabs */
-      #tabs { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--card); border-radius: 12px; padding: 4px; gap: 4px; }
+      #tabs { display: grid; grid-template-columns: repeat(4, 1fr); background: var(--card); border-radius: 12px; padding: 4px; gap: 4px; }
       #tabs button { border-radius: 9px; padding: 10px 0; font-size: 15px; background: transparent; }
       #tabs button[aria-pressed="true"] { background: var(--accent); }
 
@@ -52,6 +52,8 @@
       label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
       select { font: inherit; color: var(--text); background: var(--chip); border: 0; border-radius: 10px; padding: 10px; width: 100%; }
 
+      label.check { display: flex; align-items: center; gap: 10px; font-size: 15px; color: var(--text); margin-top: 14px; }
+      label.check input { width: 20px; height: 20px; accent-color: var(--accent); }
       details { background: var(--card); border-radius: 12px; padding: 12px 14px; }
       summary { cursor: pointer; color: var(--muted); font-size: 15px; }
 
@@ -101,6 +103,12 @@
           <label>Chord<select id="practiceChord"></select></label>
           <label>Walk up and down<select id="walkSpeed"></select></label>
         </div>
+      </section>
+
+      <section id="notesControls" hidden>
+        <h2>String to practise</h2>
+        <div class="chips" id="noteStrings"></div>
+        <label class="check"><input type="checkbox" id="naturalsOnly" /> Natural notes only (no sharps or flats)</label>
       </section>
 
       <details>

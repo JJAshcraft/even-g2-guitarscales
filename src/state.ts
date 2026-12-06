@@ -19,7 +19,7 @@ import {
 } from './music/theory'
 
 export type MicSource = 'phone' | 'glasses'
-export type AppMode = 'scales' | 'song' | 'triads'
+export type AppMode = 'scales' | 'song' | 'triads' | 'notes'
 
 export interface Settings {
   mode: AppMode
@@ -32,6 +32,10 @@ export interface Settings {
   walkSeconds: number
   /** Triads: 'follow' uses the chord from the music, else a chord name like "Am". */
   practiceChord: string
+  /** Note trainer: which string to drill (tuning index), or 'all'. */
+  noteString: 'all' | number
+  /** Note trainer: only natural notes (no sharps/flats). */
+  naturalsOnly: boolean
 }
 
 export const WALK_SPEEDS = [0, 2, 3, 4, 6] as const
@@ -55,6 +59,8 @@ export const DEFAULT_SETTINGS: Settings = {
   stringSet: '321',
   walkSeconds: 3,
   practiceChord: 'follow',
+  noteString: 'all',
+  naturalsOnly: true,
   scaleMode: 'auto',
   fretWindow: 0,
   // The glasses mic is tuned for speech; the phone mic usually hears music better.
@@ -66,7 +72,9 @@ export function parseSettings(raw: string | null | undefined): Settings {
   try {
     const p = JSON.parse(raw) as Partial<Settings>
     return {
-      mode: p.mode === 'song' || p.mode === 'triads' ? p.mode : 'scales',
+      mode: p.mode === 'song' || p.mode === 'triads' || p.mode === 'notes' ? p.mode : 'scales',
+      noteString: typeof p.noteString === 'number' && p.noteString >= 0 && p.noteString <= 5 ? p.noteString : 'all',
+      naturalsOnly: typeof p.naturalsOnly === 'boolean' ? p.naturalsOnly : DEFAULT_SETTINGS.naturalsOnly,
       stringSet: STRING_SETS.some(x => x.id === p.stringSet) ? p.stringSet! : DEFAULT_SETTINGS.stringSet,
       walkSeconds: (WALK_SPEEDS as readonly number[]).includes(p.walkSeconds as number) ? p.walkSeconds! : DEFAULT_SETTINGS.walkSeconds,
       practiceChord: typeof p.practiceChord === 'string' && /^(follow|[A-G][#b]?m?)$/.test(p.practiceChord) ? p.practiceChord : 'follow',

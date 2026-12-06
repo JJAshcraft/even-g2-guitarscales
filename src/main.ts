@@ -1,6 +1,7 @@
 import { AudioInputSource, waitForEvenAppBridge, type EvenAppBridge } from '@evenrealities/even_hub_sdk'
 import { ChordDetector, type DetectorState } from './music/detector'
 import { ProgressionTracker } from './music/progression'
+import { NoteListener, dominantPitchClass, pickTarget, type NoteTarget } from './music/noteTrainer'
 import { INVERSION_NAMES, STRING_SETS, findTriadShapes, walkIndex, type StringSetId } from './music/triads'
 import { NOTE_NAMES, chordName, noteNameIn, scaleName, type Chord, type ScaleMode } from './music/theory'
 import { BOARD_H, PHONE_PALETTE, drawBoard, type BoardSpec, type FretWindow } from './glasses/fretboard'
@@ -69,6 +70,17 @@ let learnFailed = false
 let walkStep = 0
 let walkPaused = false
 let walkTimer: ReturnType<typeof setInterval> | null = null
+/** Note trainer. */
+let target: NoteTarget | null = null
+let quizPhase: 'ask' | 'right' | 'revealed' = 'ask'
+let heardWrong: string | null = null
+/** The last answer, which may still be ringing: never reported as a wrong note. */
+let lastAnswerPc: number | null = null
+let quizArmedAt = 0
+let quizTimer: ReturnType<typeof setTimeout> | null = null
+const score = { right: 0, total: 0, streak: 0 }
+const noteListener = new NoteListener(3)
+const wrongListener = new NoteListener(6)
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const ui = {
@@ -90,6 +102,9 @@ const ui = {
   modeScales: $('modeScales'),
   autoHint: $('autoHint'),
   triadControls: $('triadControls'),
+  notesControls: $('notesControls'),
+  noteStrings: $('noteStrings'),
+  naturalsOnly: $<HTMLInputElement>('naturalsOnly'),
   stringSets: $('stringSets'),
   practiceChord: $<HTMLSelectElement>('practiceChord'),
   walkSpeed: $<HTMLSelectElement>('walkSpeed'),
@@ -101,7 +116,7 @@ const ui = {
 // ---- build the pickers once
 
 const modeTabs = new Map<AppMode, HTMLButtonElement>()
-for (const [id, label] of [['scales', 'Scales'], ['song', 'Song'], ['triads', 'Triads']] as const) {
+for (const [id, label] of [['scales', 'Scales'], ['song', 'Song'], ['triads', 'Triads'], ['notes', 'Notes']] as const) {
   const b = document.createElement('button')
   b.textContent = label
   b.onclick = () => setMode(id)
@@ -127,6 +142,15 @@ for (const set of STRING_SETS) {
   setChips.set(set.id, b)
 }
 
+const noteStringChips = new Map<'all' | number, HTMLButtonElement>()
+for (const v of ['all', 5, 4, 3, 2, 1, 0] as const) {
+  const b = document.createElement('button')
+  b.textContent = v === 'all' ? 'All' : String(6 - v)
+  b.onclick = () => update({ noteString: v })
+  ui.noteStrings.appendChild(b)
+  noteStringChips.set(v, b)
+}
+
 ui.practiceChord.add(new Option('Follow the music', 'follow'))
 for (const minor of [false, true]) {
   for (let pc = 0; pc < 12; pc++) {
@@ -142,6 +166,7 @@ const HELP: Record<AppMode, string> = {
   scales: 'Glasses: scroll to change scale, tap to hold the chord, double-tap to exit.',
   song: 'Glasses: tap to start learning, then tap to hold. Scroll changes scale. Double-tap to exit.',
   triads: 'Glasses: scroll to change strings, tap to pause the walk (or step when it is off). Double-tap to exit.',
+  notes: 'Play the marked note on your guitar. Tap to reveal it, scroll to skip. Double-tap to exit.',
 }
 
 function syncControls() {
@@ -149,15 +174,21 @@ function syncControls() {
   for (const [id, b] of scaleChips) b.setAttribute('aria-pressed', String(id === settings.scaleMode))
   for (const [id, b] of setChips) b.setAttribute('aria-pressed', String(id === settings.stringSet))
   ui.autoHint.hidden = settings.scaleMode !== 'auto'
-  ui.scalePicker.hidden = settings.mode === 'triads'
+  ui.scalePicker.hidden = settings.mode === 'triads' || settings.mode === 'notes'
   ui.triadControls.hidden = settings.mode !== 'triads'
+  ui.notesControls.hidden = settings.mode !== 'notes'
+  for (const [v, b] of noteStringChips) b.setAttribute('aria-pressed', String(v === settings.noteString))
+  ui.naturalsOnly.checked = settings.naturalsOnly
   ui.song.hidden = settings.mode !== 'song'
   ui.practiceChord.value = settings.practiceChord
   ui.walkSpeed.value = String(settings.walkSeconds)
   ui.fretWindow.value = String(settings.fretWindow)
   ui.mic.value = settings.mic
   ui.help.textContent = HELP[settings.mode]
-  if (settings.mode === 'triads') {
+  if (settings.mode === 'notes') {
+    ui.action.textContent = quizPhase === 'ask' ? 'Reveal' : 'Next'
+    ui.action.setAttribute('aria-pressed', 'false')
+  } else if (settings.mode === 'triads') {
     const walking = settings.walkSeconds > 0
     ui.action.textContent = walking ? (walkPaused ? 'Play' : 'Pause') : 'Next shape'
     ui.action.setAttribute('aria-pressed', String(walking && walkPaused))
@@ -265,11 +296,33 @@ function triadsScreen(): Screen {
   }
 }
 
+function notesScreen(): Screen {
+  if (!target) nextTarget(false)
+  const t = target!
+  const name = noteNameIn(t.pc, 0)
+  const status = quizPhase === 'right' ? `Yes! ${name}` : quizPhase === 'revealed' ? `It's ${name}` : 'Play this note'
+  const where = `String ${6 - t.string}, fret ${t.fret}`
+  const hint = heardWrong && quizPhase === 'ask' ? `Heard ${heardWrong}, try again` : where
+  const tally = `${score.right}/${score.total}${score.streak >= 3 ? `  streak ${score.streak}` : ''}`
+  return {
+    layout: 'single',
+    texts: { chord: tally, scale: status, notes: hint },
+    boards: [{ kind: 'quiz', string: t.string, fret: t.fret, answer: quizPhase === 'ask' ? null : name, startFret: settings.fretWindow }],
+    chord: quizPhase === 'ask' ? '?' : name,
+    sub: status,
+    notes: `${hint}    ·    Score ${tally}`,
+  }
+}
+
 let lastBoardsKey = ''
 let lastLayout: Layout = 'single'
 
 function render(force = false) {
-  const screen = settings.mode === 'song' ? songScreen() : settings.mode === 'triads' ? triadsScreen() : scalesScreen()
+  const screen =
+    settings.mode === 'song' ? songScreen()
+    : settings.mode === 'triads' ? triadsScreen()
+    : settings.mode === 'notes' ? notesScreen()
+    : scalesScreen()
 
   // Phone.
   ui.chord.textContent = screen.chord
@@ -300,9 +353,59 @@ function render(force = false) {
 
 // ------------------------------------------------------------------ actions
 
+function nextTarget(draw = true) {
+  if (quizTimer) clearTimeout(quizTimer)
+  quizTimer = null
+  target = pickTarget(
+    {
+      strings: settings.noteString === 'all' ? [0, 1, 2, 3, 4, 5] : [settings.noteString],
+      minFret: settings.fretWindow,
+      maxFret: settings.fretWindow + 12,
+      naturalsOnly: settings.naturalsOnly,
+    },
+    target,
+  )
+  quizPhase = 'ask'
+  heardWrong = null
+  noteListener.reset()
+  wrongListener.reset()
+  // The last note may still be ringing; give it a moment before listening.
+  quizArmedAt = Date.now() + 700
+  if (draw) {
+    syncControls()
+    render()
+  }
+}
+
+function finishQuestion(correct: boolean) {
+  score.total++
+  if (correct) { score.right++; score.streak++ } else score.streak = 0
+  quizPhase = correct ? 'right' : 'revealed'
+  lastAnswerPc = target?.pc ?? null
+  syncControls()
+  render()
+  quizTimer = setTimeout(() => nextTarget(), correct ? 1500 : 2500)
+}
+
+function listenForNote(s: DetectorState) {
+  if (quizPhase !== 'ask' || !target || Date.now() < quizArmedAt) return
+  const pc = s.silent || s.quiet ? null : dominantPitchClass(s.chroma)
+  if (noteListener.push(pc) === target.pc) return finishQuestion(true)
+  const wrong = wrongListener.push(pc)
+  if (wrong !== null && wrong !== target.pc && wrong !== lastAnswerPc) {
+    const name = noteNameIn(wrong, 0)
+    if (name !== heardWrong) {
+      heardWrong = name
+      render()
+    }
+  }
+}
+
 function update(patch: Partial<Settings>) {
   const micChanged = patch.mic !== undefined && patch.mic !== settings.mic
+  const newQuiz = ['noteString', 'naturalsOnly', 'fretWindow'].some(k => k in patch) || (patch.mode === 'notes' && settings.mode !== 'notes')
   settings = { ...settings, ...patch }
+  if (newQuiz && settings.mode === 'notes') nextTarget(false)
   saveSettings()
   restartWalk()
   syncControls()
@@ -334,7 +437,10 @@ function toggleHold() {
 
 /** The main tap, from the phone button or the glasses. */
 function primaryAction() {
-  if (settings.mode === 'triads') {
+  if (settings.mode === 'notes') {
+    if (quizPhase === 'ask') finishQuestion(false)
+    else nextTarget()
+  } else if (settings.mode === 'triads') {
     if (settings.walkSeconds > 0) walkPaused = !walkPaused
     else walkStep++
     syncControls()
@@ -348,7 +454,8 @@ function primaryAction() {
 
 /** Scroll on the glasses / menu next & previous. */
 function step(dir: 1 | -1) {
-  if (settings.mode === 'triads') update({ stringSet: cycleStringSet(settings.stringSet, dir) })
+  if (settings.mode === 'notes') nextTarget()
+  else if (settings.mode === 'triads') update({ stringSet: cycleStringSet(settings.stringSet, dir) })
   else update({ scaleMode: cycleScale(settings.scaleMode, dir) })
 }
 
@@ -366,6 +473,7 @@ function restartWalk() {
 ui.action.onclick = primaryAction
 ui.learn.onclick = startLearning
 ui.practiceChord.onchange = () => update({ practiceChord: ui.practiceChord.value })
+ui.naturalsOnly.onchange = () => update({ naturalsOnly: ui.naturalsOnly.checked })
 ui.walkSpeed.onchange = () => update({ walkSeconds: Number(ui.walkSpeed.value) })
 ui.fretWindow.onchange = () => update({ fretWindow: Number(ui.fretWindow.value) as FretWindow })
 ui.mic.onchange = () => update({ mic: ui.mic.value as MicSource })
@@ -377,6 +485,7 @@ let lastSecond = -1
 function onFrame(s: DetectorState) {
   detState = s
   const now = Date.now()
+  if (settings.mode === 'notes') listenForNote(s)
   if (settings.mode === 'song') {
     tracker.observe(s.chord, now)
     if (learnEndsAt !== null && now >= learnEndsAt) {
@@ -463,6 +572,7 @@ if (bridge && glasses) {
         else if (input.id === MENU.modeScales) setMode('scales')
         else if (input.id === MENU.modeSong) { setMode('song'); if (!tracker.hasProgression) startLearning() }
         else if (input.id === MENU.modeTriads) setMode('triads')
+        else if (input.id === MENU.modeNotes) setMode('notes')
         else if (input.id === MENU.frets) update({ fretWindow: cycleFretWindow(settings.fretWindow) })
         else if (input.id === MENU.mic) update({ mic: settings.mic === 'phone' ? 'glasses' : 'phone' })
         break

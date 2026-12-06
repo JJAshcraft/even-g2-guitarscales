@@ -32,8 +32,10 @@ export interface DetectorState {
   key: Key | null
   /** Smoothed chroma, 12 values normalised to max 1 (for UI meters). */
   chroma: Float32Array
-  /** True when the input is too quiet to analyse. */
+  /** True when the input has been too quiet to analyse for a little while. */
   silent: boolean
+  /** True when this frame itself was too quiet (chroma is left from earlier frames). */
+  quiet: boolean
 }
 
 interface Template {
@@ -136,7 +138,7 @@ export class ChordDetector {
   private silentFrames = 0
   private readonly opts: Required<DetectorOptions>
 
-  state: DetectorState = { chord: null, confidence: 0, key: null, chroma: new Float32Array(12), silent: true }
+  state: DetectorState = { chord: null, confidence: 0, key: null, chroma: new Float32Array(12), silent: true, quiet: true }
 
   constructor(opts: DetectorOptions = {}) {
     this.opts = { silenceRms: 0.004, holdFrames: 3, minScore: 0.62, ...opts }
@@ -176,7 +178,7 @@ export class ChordDetector {
     this.longTerm.fill(0)
     this.candidate = null
     this.candidateCount = 0
-    this.state = { chord: null, confidence: 0, key: null, chroma: new Float32Array(12), silent: true }
+    this.state = { chord: null, confidence: 0, key: null, chroma: new Float32Array(12), silent: true, quiet: true }
   }
 
   private analyse(): void {
@@ -192,9 +194,11 @@ export class ChordDetector {
     if (rms < this.opts.silenceRms) {
       // Fade out rather than snapping off, so short pauses keep the chord.
       if (++this.silentFrames > 8) {
-        this.state = { ...this.state, chord: null, confidence: 0, silent: true }
+        this.state = { ...this.state, chord: null, confidence: 0, silent: true, quiet: true }
         this.candidate = null
         this.candidateCount = 0
+      } else {
+        this.state = { ...this.state, quiet: true }
       }
       return
     }
@@ -269,6 +273,6 @@ export class ChordDetector {
       if (chord && chord.root === c.root && chord.quality === c.quality) confidence = bestRaw
     }
 
-    this.state = { chord, confidence, key: estimateKey(this.longTerm), chroma: out, silent: false }
+    this.state = { chord, confidence, key: estimateKey(this.longTerm), chroma: out, silent: false, quiet: false }
   }
 }
